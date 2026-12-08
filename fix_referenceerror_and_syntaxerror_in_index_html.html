@@ -1,0 +1,3102 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>LocalTract LiDAR — Rauchtown / WMU 4D Scouting</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono for tactical GIS telemetry -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            forest: {
+              950: '#0b0f0d',
+              900: '#111714',
+              800: '#18211d',
+              700: '#233029',
+              600: '#2f4037',
+              500: '#466153',
+            },
+            amberGis: '#e59838',
+            emeraldSafe: '#34d399',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Leaflet CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background-color: #111714;
+      color: #e6ece8;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: #0d120f;
+    }
+
+    /* Dark tactical Leaflet popup and control styling */
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+      background: rgba(17, 23, 20, 0.96);
+      color: #e6ece8;
+      border: 1px solid #2f4037;
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(10px);
+    }
+    .leaflet-popup-content {
+      margin: 12px 14px;
+      font-family: 'Inter', sans-serif;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .leaflet-popup-close-button {
+      color: #9ca8a1 !important;
+      font-size: 18px !important;
+      padding: 6px 8px !important;
+    }
+    .leaflet-control-attribution {
+      background: rgba(17, 23, 20, 0.8) !important;
+      color: #829188 !important;
+      font-size: 10px !important;
+      border-top-left-radius: 8px;
+    }
+    .leaflet-control-attribution a {
+      color: #e59838 !important;
+    }
+    .leaflet-control-scale-line {
+      background: rgba(17, 23, 20, 0.85) !important;
+      border-color: #466153 !important;
+      color: #d1dbd5 !important;
+      font-family: 'JetBrains Mono', monospace !important;
+      font-size: 10px !important;
+      border-radius: 4px;
+    }
+
+    /* Custom Map Marker Badges */
+    .tactical-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.65);
+      transition: transform 0.15s ease;
+    }
+    .tactical-pin:hover {
+      transform: scale(1.14);
+    }
+
+    /* Animated dashed corridor flow */
+    @keyframes corridorFlow {
+      to {
+        stroke-dashoffset: -36;
+      }
+    }
+    .corridor-animated {
+      animation: corridorFlow 1.6s linear infinite;
+    }
+
+    /* Custom slim scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #111714;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2f4037;
+      border-radius: 9999px;
+    }
+
+    /* Timber Hunts-inspired Slope Steepness Spectrum Bar (0° to 50°+) */
+    .slope-spectrum-bar {
+      background: linear-gradient(
+        90deg,
+        #16a34a 0%,
+        #4ade80 18%,
+        #eab308 38%,
+        #f97316 58%,
+        #dc2626 78%,
+        #7e22ce 92%,
+        #1d4ed8 100%
+      );
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden select-none">
+
+  <!-- TOP COMMAND HEADER -->
+  <header class="z-30 flex items-center justify-between px-3 sm:px-4 py-2 bg-forest-900/95 border-b border-forest-700/80 backdrop-blur-md shrink-0">
+    <!-- Brand & Location Title -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-forest-800 border border-amberGis/40 flex items-center justify-center shrink-0 shadow-inner">
+        <i data-lucide="crosshair" class="w-5 h-5 text-amberGis"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-white truncate">LOCALTRACT <span class="text-amberGis">LiDAR</span></h1>
+          <span class="hidden md:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-emerald-500/15 text-emeraldSafe border border-emerald-500/30">
+            WMU 4D / 2G
+          </span>
+        </div>
+        <p class="text-[11px] font-mono text-gray-400 truncate">
+          Rauchtown, PA • 41.1229°N, 77.2361°W • 20-Mi Radius
+        </p>
+      </div>
+    </div>
+
+    <!-- Live Weather, Barometer & Shooting Light Telemetry Strip -->
+    <div class="hidden xl:flex items-center gap-3 bg-forest-800/90 border border-forest-700 rounded-xl px-3 py-1.5 text-xs font-mono">
+      <div class="flex items-center gap-1.5 text-emeraldSafe">
+        <i data-lucide="wind" class="w-3.5 h-3.5"></i>
+        <span id="header-wind-label">WNW 7 mph</span>
+      </div>
+      <span class="text-forest-600">|</span>
+      <div class="flex items-center gap-1.5 text-gray-200">
+        <i data-lucide="thermometer" class="w-3.5 h-3.5 text-amberGis"></i>
+        <span id="header-temp-label">36°F • Rising Thermal</span>
+      </div>
+      <span class="text-forest-600">|</span>
+      <div class="flex items-center gap-1.5 text-amberGis">
+        <i data-lucide="gauge" class="w-3.5 h-3.5"></i>
+        <span>30.18 inHg ↑ (88% Move Score)</span>
+      </div>
+      <span class="text-forest-600">|</span>
+      <div class="flex items-center gap-1.5 text-gray-300">
+        <i data-lucide="sunrise" class="w-3.5 h-3.5 text-amberGis"></i>
+        <span>Legal: 06:51 AM – 05:06 PM</span>
+      </div>
+    </div>
+
+    <!-- Quick Action Buttons -->
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="btn-header-add-waypoint" title="Create New Scouting Waypoint"
+        class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emeraldSafe/60 text-emeraldSafe font-semibold text-xs flex items-center gap-1.5 transition">
+        <i data-lucide="map-pin-plus" class="w-4 h-4"></i>
+        <span>+ Waypoint</span>
+      </button>
+
+      <button id="btn-toggle-gps-live" title="Toggle My GPS & Other Hunters Location"
+        class="px-2.5 py-1.5 rounded-xl bg-forest-800 hover:bg-forest-700 border border-sky-400/50 text-sky-300 font-semibold text-xs flex items-center gap-1.5 transition">
+        <i data-lucide="navigation" class="w-4 h-4"></i>
+        <span class="hidden sm:inline" id="btn-gps-label">GPS: ON</span>
+      </button>
+
+      <button id="btn-center-rauchtown" title="Recenter on Rauchtown, PA"
+        class="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-forest-800 hover:bg-forest-700 border border-forest-600 text-xs font-medium text-gray-200 flex items-center gap-1.5 transition">
+        <i data-lucide="locate-fixed" class="w-4 h-4 text-amberGis"></i>
+        <span class="hidden sm:inline">Rauchtown</span>
+      </button>
+
+      <button id="btn-fit-radius" title="Zoom to 20-Mile Scouting Radius"
+        class="p-2 sm:px-2.5 sm:py-1.5 rounded-xl bg-forest-800 hover:bg-forest-700 border border-forest-600 text-xs font-medium text-gray-200 flex items-center gap-1.5 transition">
+        <i data-lucide="radar" class="w-4 h-4 text-emeraldSafe"></i>
+        <span class="hidden sm:inline">20-Mi Zone</span>
+      </button>
+
+      <button id="btn-toggle-drawer"
+        class="px-2.5 py-1.5 rounded-xl bg-amberGis text-forest-950 font-semibold text-xs flex items-center gap-1.5 shadow-md hover:brightness-110 transition">
+        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+        <span>Scouting HUD</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE: MAP + GLASSMORPHIC SCOUTING DRAWER -->
+  <div class="relative flex-1 flex overflow-hidden">
+
+    <!-- INTERACTIVE LEAFLET MAP -->
+    <div id="map" class="flex-1"></div>
+
+    <!-- FLOATING TOP-LEFT BASEMAP & LIVE WIND PILL (MOBILE + DESKTOP) -->
+    <div class="absolute top-3 left-3 z-20 flex flex-col gap-2 max-w-[calc(100vw-24px)] pointer-events-none">
+      <!-- Basemap Switcher -->
+      <div class="pointer-events-auto inline-flex items-center bg-forest-900/90 backdrop-blur-md border border-forest-700 rounded-xl p-1 shadow-lg">
+        <button data-basemap="hillshade" class="basemap-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amberGis text-forest-950 transition">
+          LiDAR Relief
+        </button>
+        <button data-basemap="topo" class="basemap-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white transition">
+          USGS Topo
+        </button>
+        <button data-basemap="satellite" class="basemap-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white transition">
+          Satellite
+        </button>
+      </div>
+
+      <!-- Timber Hunts-Style Steepness Spectrum & Highlight Slider -->
+      <div id="slope-spectrum-hud" class="pointer-events-auto bg-forest-900/92 backdrop-blur-md border border-forest-700 rounded-xl px-2.5 py-2 shadow-xl w-64 sm:w-72 space-y-1">
+        <div class="flex items-center justify-between text-[10px] font-mono">
+          <span class="font-bold text-white flex items-center gap-1">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>STEEPNESS
+          </span>
+          <span id="slope-highlight-readout" class="text-amberGis font-semibold">Focus: ≥18° (Benches/Cliffs)</span>
+          <button id="btn-toggle-slope-quick" type="button" class="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emeraldSafe font-bold">
+            ON
+          </button>
+        </div>
+        <div class="relative py-0.5">
+          <div class="h-2.5 w-full rounded-full slope-spectrum-bar border border-black/40 shadow-inner"></div>
+          <input id="slope-threshold-slider" type="range" min="5" max="45" step="1" value="18"
+            title="Highlight slope angle threshold (°)"
+            class="w-full accent-white bg-transparent h-2 cursor-pointer mt-1" />
+        </div>
+        <div class="flex justify-between font-mono text-[9px] text-gray-300">
+          <span>0°</span>
+          <span>10°</span>
+          <span>20°</span>
+          <span>30°</span>
+          <span>40°</span>
+          <span>50°+</span>
+        </div>
+      </div>
+
+      <!-- Compact Live Status Banner -->
+      <div id="mode-banner" class="hidden pointer-events-auto items-center justify-between gap-3 px-3 py-2 rounded-xl bg-amberGis/95 text-forest-950 font-semibold text-xs shadow-xl">
+        <div class="flex items-center gap-2">
+          <i data-lucide="map-pin-plus" class="w-4 h-4 shrink-0"></i>
+          <span id="mode-banner-text">Click map to drop waypoint</span>
+        </div>
+        <button id="btn-cancel-mode" class="px-2 py-0.5 rounded-lg bg-forest-950/20 hover:bg-forest-950/30 text-[11px] font-bold">
+          Done
+        </button>
+      </div>
+    </div>
+
+    <!-- FLOATING BOTTOM-LEFT LEGEND & CURSOR TELEMETRY -->
+    <div class="absolute bottom-6 left-3 z-20 hidden sm:flex flex-col gap-2 pointer-events-none">
+      <div class="pointer-events-auto bg-forest-900/90 backdrop-blur-md border border-forest-700 rounded-xl p-2.5 shadow-xl text-[11px] space-y-1.5 w-60">
+        <div class="flex items-center justify-between font-semibold text-gray-200 border-b border-forest-700/80 pb-1">
+          <span>LiDAR & Tactical Legend</span>
+          <span class="font-mono text-[10px] text-amberGis">1-FT DEM</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-sm bg-emerald-600/70 border border-emerald-400 shrink-0"></span>
+          <span class="text-gray-300">Understory &gt;75% (Laurel Bedding)</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-sm bg-amber-500/60 border border-amber-300 shrink-0"></span>
+          <span class="text-gray-300">45–75% (Select Timber Cut Browse)</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-sm slope-spectrum-bar border border-white/30 shrink-0"></span>
+          <span class="text-gray-300">Slope Steepness (0°–50°+ Cliffs)</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-sm bg-amber-400/70 border border-amber-200 shrink-0"></span>
+          <span class="text-gray-300">Aspect (S/SE Warm • N/NE Cool)</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-sm bg-lime-400/70 border border-lime-200 shrink-0"></span>
+          <span class="text-gray-300">White Oak / Red Oak / Timber Cuts</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-0.5 bg-sky-400 shrink-0"></span>
+          <span class="text-gray-300">Least-Cost Buck Travel Corridor</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full bg-emeraldSafe/40 border border-emeraldSafe shrink-0"></span>
+          <span class="text-gray-300">Optimal Stand Wind / Thermal Cone</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full bg-rose-500/40 border border-rose-400 shrink-0"></span>
+          <span class="text-gray-300">Blown Scent Cone (Crosses Bedding)</span>
+        </div>
+        <div class="pt-1 border-t border-forest-700/80 font-mono text-[10px] text-gray-400 flex justify-between">
+          <span id="cursor-coords">41.1229°N, 77.2361°W</span>
+          <span id="cursor-elev">~886 ft • 4°</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- COLLAPSIBLE RIGHT / BOTTOM SCOUTING HUD DRAWER -->
+    <aside id="scouting-drawer"
+      class="z-30 fixed md:static inset-x-0 bottom-0 md:inset-auto h-[58vh] md:h-full w-full md:w-[390px] bg-forest-900/95 backdrop-blur-xl border-t md:border-t-0 md:border-l border-forest-700 flex flex-col shadow-2xl transition-transform duration-300">
+
+      <!-- Drawer Tabs -->
+      <div class="flex items-center justify-between px-3 pt-2.5 pb-2 border-b border-forest-700 shrink-0">
+        <div class="flex items-center gap-1 bg-forest-800 p-1 rounded-xl w-full">
+          <button data-tab="tools" class="hud-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold bg-forest-700 text-amberGis transition flex items-center justify-center gap-1">
+            <i data-lucide="compass" class="w-3.5 h-3.5"></i> Waypoints
+          </button>
+          <button data-tab="wind" class="hud-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 transition flex items-center justify-center gap-1">
+            <i data-lucide="wind" class="w-3.5 h-3.5"></i> Wind/Sim
+          </button>
+          <button data-tab="layers" class="hud-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 transition flex items-center justify-center gap-1">
+            <i data-lucide="layers" class="w-3.5 h-3.5"></i> GIS Layers
+          </button>
+          <button data-tab="cams" class="hud-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 transition flex items-center justify-center gap-1">
+            <i data-lucide="camera" class="w-3.5 h-3.5"></i> Trail Cams
+          </button>
+        </div>
+        <button id="btn-close-drawer" class="md:hidden ml-2 p-1.5 rounded-lg bg-forest-800 text-gray-400 hover:text-white">
+          <i data-lucide="chevron-down" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Drawer Scrollable Content -->
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-4">
+
+        <!-- TAB 1: FIELD WAYPOINTS & STEALTH ACCESS ROUTE PLANNER (DEFAULT ACTIVE) -->
+        <section id="tab-tools" class="tab-panel space-y-3.5">
+          <!-- Drop Waypoint Card -->
+          <div class="bg-forest-800/80 border border-forest-700 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-amberGis">Custom Scouting Waypoints</span>
+              <span class="text-[10px] font-mono text-gray-400">Icons • Colors • 3 Photos</span>
+            </div>
+            <p class="text-[11px] text-gray-400 leading-relaxed">
+              Create custom pins with hunting icons, color-coded badges, ideal wind tags, and up to 3 field photos.
+            </p>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-start-pin"
+                class="py-2 px-2.5 rounded-xl bg-amberGis text-forest-950 font-semibold text-xs flex items-center justify-center gap-1.5 hover:brightness-110 transition">
+                <i data-lucide="map-pin-plus" class="w-4 h-4 shrink-0"></i> Tap Map to Drop
+              </button>
+              <button id="btn-open-new-wp-modal"
+                class="py-2 px-2.5 rounded-xl bg-forest-900 border border-amberGis/60 text-amberGis font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-forest-700 transition">
+                <i data-lucide="plus-circle" class="w-4 h-4 shrink-0"></i> + Add at Center
+              </button>
+            </div>
+          </div>
+
+          <!-- Stealth Access Route Planner -->
+          <div class="bg-forest-800/80 border border-forest-700 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-emeraldSafe">Stealth Access Route Planner</span>
+              <span id="route-distance-badge" class="font-mono text-[11px] text-gray-300">0 yds</span>
+            </div>
+            <p class="text-[11px] text-gray-400">
+              Tap waypoints on the map to trace your entry/exit path and verify if your walk crosses active bedding thickets or blown scent cones.
+            </p>
+            <div id="route-hazard-alert" class="hidden p-2 rounded-lg text-[11px] font-medium"></div>
+            <div class="flex gap-2">
+              <button id="btn-start-route"
+                class="flex-1 py-2 rounded-xl bg-emerald-500/20 border border-emeraldSafe text-emeraldSafe font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-emerald-500/30 transition">
+                <i data-lucide="route" class="w-4 h-4"></i> Draw Access Path
+              </button>
+              <button id="btn-clear-route"
+                class="px-3 py-2 rounded-xl bg-forest-900 border border-forest-600 text-gray-300 text-xs hover:text-white transition">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <!-- Multi-Point Distance Measure Tool (2+ Points) -->
+          <div class="bg-forest-800/80 border border-forest-700 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-sky-300">Measure Tool (2+ Points)</span>
+              <span id="measure-total-badge" class="font-mono text-[11px] font-bold text-sky-300">0 yds</span>
+            </div>
+            <p class="text-[11px] text-gray-400">
+              Tap two or more points on the map to measure segment &amp; cumulative distance, straight-line span, and elevation change.
+            </p>
+            <div id="measure-breakdown" class="text-[10px] font-mono text-gray-300 bg-forest-950/80 border border-forest-700/80 rounded-lg p-2 space-y-1">
+              <div>Points placed: <span id="measure-pt-count" class="text-white font-bold">0</span> (need ≥2 to measure)</div>
+              <div id="measure-details-text" class="text-gray-400">Click "Measure Points" then tap locations on map.</div>
+            </div>
+            <div class="flex gap-2">
+              <button id="btn-start-measure"
+                class="flex-1 py-2 rounded-xl bg-sky-500/20 border border-sky-400 text-sky-200 font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-sky-500/30 transition">
+                <i data-lucide="ruler" class="w-4 h-4"></i> Measure Points
+              </button>
+              <button id="btn-undo-measure"
+                class="px-2.5 py-2 rounded-xl bg-forest-900 border border-forest-600 text-gray-300 text-xs hover:text-white transition" title="Undo Last Point">
+                Undo
+              </button>
+              <button id="btn-clear-measure"
+                class="px-2.5 py-2 rounded-xl bg-forest-900 border border-forest-600 text-gray-300 text-xs hover:text-white transition">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <!-- Walk Tracker (Live GPS + Simulated Field Walk) -->
+          <div class="bg-forest-800/80 border border-forest-700 rounded-xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-amberGis flex items-center gap-1.5">
+                <span id="walk-rec-dot" class="w-2 h-2 rounded-full bg-gray-500"></span> Walk Tracker
+              </span>
+              <span id="walk-stats-badge" class="font-mono text-[11px] text-amberGis font-semibold">0.00 mi • 00:00</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono bg-forest-950/80 border border-forest-700/80 rounded-lg p-2 text-gray-300">
+              <div>Track Pts: <span id="walk-pt-count" class="text-white font-bold">0</span></div>
+              <div>Elev Δ: <span id="walk-elev-delta" class="text-emeraldSafe font-bold">0 ft</span></div>
+            </div>
+            <div class="flex gap-2">
+              <button id="btn-toggle-walk-track"
+                class="flex-1 py-2 rounded-xl bg-amberGis text-forest-950 font-bold text-xs flex items-center justify-center gap-1.5 hover:brightness-110 transition">
+                <i data-lucide="footprints" class="w-4 h-4"></i>
+                <span id="btn-walk-track-label">Start Walk</span>
+              </button>
+              <button id="btn-sim-walk-step" title="Simulate a GPS walk step along terrain"
+                class="px-2.5 py-2 rounded-xl bg-forest-900 border border-forest-600 text-gray-200 text-xs hover:border-amberGis transition">
+                + Step
+              </button>
+              <button id="btn-clear-walk-track"
+                class="px-2.5 py-2 rounded-xl bg-forest-900 border border-forest-600 text-gray-300 text-xs hover:text-white transition">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <!-- Saved Custom Pins List -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">Saved Field Waypoints (<span id="waypoint-count-badge">0</span>)</h3>
+              <button id="btn-reset-pins" class="text-[10px] text-rose-400 hover:underline">Reset Defaults</button>
+            </div>
+            <div id="custom-pins-list" class="space-y-1.5">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: MICRO-WIND, THERMAL & STAND ADVANTAGE SIMULATOR -->
+        <section id="tab-wind" class="tab-panel hidden space-y-3.5">
+          <div class="bg-forest-800/80 border border-forest-700 rounded-xl p-3 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-amberGis">Live Wind & Thermal Simulator</span>
+              <span id="sim-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emeraldSafe border border-emerald-500/30">
+                ACTIVE CONES
+              </span>
+            </div>
+
+            <!-- Wind Direction Buttons -->
+            <div>
+              <label class="block text-[11px] text-gray-400 mb-1.5">Prevailing Ridge Wind (Blowing From):</label>
+              <div class="grid grid-cols-6 gap-1.5" id="wind-dir-buttons">
+                <button data-dir="NW" class="wind-dir-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-forest-900 border border-forest-600 text-gray-300">NW</button>
+                <button data-dir="WNW" class="wind-dir-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-amberGis text-forest-950 border border-amberGis">WNW</button>
+                <button data-dir="N" class="wind-dir-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-forest-900 border border-forest-600 text-gray-300">N</button>
+                <button data-dir="SW" class="wind-dir-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-forest-900 border border-forest-600 text-gray-300">SW</button>
+                <button data-dir="S" class="wind-dir-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-forest-900 border border-forest-600 text-gray-300">S</button>
+                <button data-dir="E" class="wind-dir-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-forest-900 border border-forest-600 text-gray-300">E</button>
+              </div>
+            </div>
+
+            <!-- Wind Speed Slider -->
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-gray-400">Wind Velocity</span>
+                <span id="wind-speed-val" class="font-mono text-emeraldSafe font-semibold">7 mph</span>
+              </div>
+              <input id="wind-speed-slider" type="range" min="2" max="22" value="7"
+                class="w-full accent-amberGis bg-forest-900 h-1.5 rounded-lg cursor-pointer" />
+            </div>
+
+            <!-- Thermal Shift Toggle -->
+            <div>
+              <label class="block text-[11px] text-gray-400 mb-1.5">Valley Thermal Drift (Nippenose / Hollows):</label>
+              <div class="grid grid-cols-2 gap-2">
+                <button data-thermal="rising" class="thermal-btn py-2 px-2.5 rounded-xl text-xs font-semibold bg-amberGis/20 border border-amberGis text-amberGis flex items-center justify-center gap-1.5">
+                  <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> AM Rising Thermal
+                </button>
+                <button data-thermal="falling" class="thermal-btn py-2 px-2.5 rounded-xl text-xs font-medium bg-forest-900 border border-forest-600 text-gray-300 flex items-center justify-center gap-1.5">
+                  <i data-lucide="arrow-down-left" class="w-3.5 h-3.5"></i> PM Falling Thermal
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Stand Wind Advantage Rankings -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-gray-300">Rauchtown Stand Wind Matrix</h3>
+              <span class="text-[11px] font-mono text-gray-400">Live Scoring</span>
+            </div>
+            <div id="stand-status-list" class="space-y-2">
+              <!-- Populated dynamically via JS -->
+            </div>
+          </div>
+
+          <!-- Local WMU 4D / Weather Telemetry Card -->
+          <div class="bg-forest-800/60 border border-forest-700 rounded-xl p-3 text-xs space-y-1.5">
+            <div class="flex items-center justify-between font-semibold text-gray-200">
+              <span>Rauchtown / Nippenose Valley Telemetry</span>
+              <span class="font-mono text-amberGis">886 ft ASL</span>
+            </div>
+            <p class="text-[11px] text-gray-400 leading-relaxed">
+              Barometer <span class="text-emeraldSafe font-mono">30.18 inHg (Rising)</span>. High-pressure cold front triggers strong afternoon mast feeding along Bald Eagle State Forest benches &amp; SGL 114 oak ridges.
+            </p>
+          </div>
+        </section>
+
+        <!-- TAB 2: GIS & LIDAR LAYER CONTROLS -->
+        <section id="tab-layers" class="tab-panel hidden space-y-3">
+          <div class="text-xs text-gray-400">
+            Toggle high-resolution local datasets within 20 miles of Rauchtown, PA (Clinton &amp; Lycoming Counties).
+          </div>
+
+          <div class="space-y-2" id="layer-toggles-container">
+            <!-- Layer Toggle Cards -->
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-amberGis"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">20-Mile Scouting Boundary</div>
+                  <div class="text-[10px] text-gray-400">Centered on Rauchtown (41.1229°N, 77.2361°W)</div>
+                </div>
+              </div>
+              <input type="checkbox" data-layer="radiusRing" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-emerald-400"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">State Forests &amp; Game Lands</div>
+                  <div class="text-[10px] text-gray-400">Bald Eagle SF, Tiadaghton SF, SGL 114, 75, 68, 298</div>
+                </div>
+              </div>
+              <input type="checkbox" data-layer="publicLands" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-green-500"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">LiDAR Understory Thickness (1–6 ft)</div>
+                  <div class="text-[10px] text-gray-400">Mountain laurel bedding thickets &amp; select timber cuts</div>
+                </div>
+              </div>
+              <input type="checkbox" data-layer="understory" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-sm slope-spectrum-bar border border-white/30"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">Slope Steepness Shading (0°–50°+)</div>
+                  <div class="text-[10px] text-gray-400">Green flats/benches → Red/Purple/Blue steep ridges</div>
+                </div>
+              </div>
+              <input id="layer-checkbox-steepness" type="checkbox" data-layer="steepness" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-amber-300"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">1-Foot LiDAR Contours &amp; Benches</div>
+                  <div class="text-[10px] text-gray-400">Micro-saddles, logging benches &amp; drainages</div>
+                </div>
+              </div>
+              <input id="layer-checkbox-contours1ft" type="checkbox" data-layer="contours1ft" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-orange-400"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">Slope Aspect Shading (Sun / Thermal)</div>
+                  <div class="text-[10px] text-gray-400">S/SE warm thermal slopes vs. N/NE cool hollows</div>
+                </div>
+              </div>
+              <input id="layer-checkbox-aspect" type="checkbox" data-layer="aspect" class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-lime-400"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">Habitat, Mast &amp; Timber Cuts</div>
+                  <div class="text-[10px] text-gray-400">White oak, red oak, clear/select cuts &amp; crops</div>
+                </div>
+              </div>
+              <input id="layer-checkbox-habitatMast" type="checkbox" data-layer="habitatMast" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-teal-300"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">Scent Drift &amp; 45-Yd Bow Viewsheds</div>
+                  <div class="text-[10px] text-gray-400">Dynamic terrain-bent scent plumes &amp; shooting lanes</div>
+                </div>
+              </div>
+              <input type="checkbox" data-layer="scentAndViewshed" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-amber-300"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">Cellular Trail Camera Network</div>
+                  <div class="text-[10px] text-gray-400">5 active cams + Buck #04 daylight corridor</div>
+                </div>
+              </div>
+              <input type="checkbox" data-layer="trailCams" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 cursor-pointer hover:border-forest-500 transition">
+              <div class="flex items-center gap-2.5">
+                <span class="w-3 h-3 rounded-full bg-sky-400"></span>
+                <div>
+                  <div class="text-xs font-semibold text-white">My GPS &amp; Other Hunters Live</div>
+                  <div class="text-[10px] text-gray-400">Toggle your live position &amp; nearby app hunters</div>
+                </div>
+              </div>
+              <input id="layer-checkbox-live-hunters" type="checkbox" data-layer="liveHunters" checked class="layer-checkbox w-4 h-4 accent-amberGis rounded" />
+            </label>
+          </div>
+        </section>
+
+        <!-- TAB 3: TRAIL CAMERA NETWORK & BUCK ANALYTICS -->
+        <section id="tab-cams" class="tab-panel hidden space-y-3">
+          <div class="bg-forest-800/90 border border-amberGis/40 rounded-xl p-3 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amberGis flex items-center gap-1.5">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Target Buck #04 Pattern Alert
+              </span>
+              <span class="text-[10px] font-mono bg-amberGis/20 text-amberGis px-2 py-0.5 rounded-full">10-Pt • 4.5 Yr</span>
+            </div>
+            <p class="text-[11px] text-gray-300 leading-relaxed">
+              Detected moving along the <span class="text-white font-semibold">Dry Hollow → Big Mountain Saddle</span> least-cost corridor between <span class="font-mono text-emeraldSafe">06:35–07:10 AM</span> on WNW/NW winds when barometric pressure exceeds 30.10 inHg.
+            </p>
+          </div>
+
+          <div id="trail-cam-list" class="space-y-2">
+            <!-- Populated dynamically via JS -->
+          </div>
+        </section>
+
+      </div>
+    </aside>
+  </div>
+
+  <!-- WAYPOINT CREATION / EDIT MODAL -->
+  <div id="waypoint-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
+    <div class="bg-forest-900 border border-forest-600 rounded-2xl w-full max-w-lg max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between px-4 py-3 bg-forest-800/90 border-b border-forest-700 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div id="wp-modal-live-badge" class="w-9 h-9 rounded-full flex items-center justify-center border-2 shadow-md transition-all"></div>
+          <div>
+            <h2 id="wp-modal-title" class="text-sm font-bold text-white">New Scouting Waypoint</h2>
+            <p id="wp-modal-coords-display" class="text-[11px] font-mono text-gray-400">41.1229°N, 77.2361°W</p>
+          </div>
+        </div>
+        <button id="btn-close-wp-modal" class="p-1.5 rounded-xl bg-forest-900 text-gray-400 hover:text-white border border-forest-700">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Modal Scrollable Body -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        <!-- Title & Ideal Wind -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-gray-300 mb-1">Waypoint Title *</label>
+            <input id="wp-input-label" type="text" placeholder="e.g., Fresh Scrape Line - Oak Ridge"
+              class="w-full bg-forest-950 border border-forest-600 focus:border-amberGis focus:outline-none rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-gray-300 mb-1">Ideal Wind</label>
+            <select id="wp-input-wind" class="w-full bg-forest-950 border border-forest-600 focus:border-amberGis focus:outline-none rounded-xl px-2.5 py-2 text-xs text-white font-mono">
+              <option value="WNW">WNW</option>
+              <option value="NW">NW</option>
+              <option value="N">N</option>
+              <option value="NE">NE</option>
+              <option value="E">E</option>
+              <option value="SE">SE</option>
+              <option value="S">S</option>
+              <option value="SW">SW</option>
+              <option value="W">W</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Fine-Tune Coordinates -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-mono text-gray-400 mb-1">Latitude (°N)</label>
+            <input id="wp-input-lat" type="number" step="0.00001"
+              class="w-full bg-forest-950 border border-forest-700 rounded-xl px-2.5 py-1.5 text-xs font-mono text-gray-200" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-mono text-gray-400 mb-1">Longitude (°W)</label>
+            <input id="wp-input-lng" type="number" step="0.00001"
+              class="w-full bg-forest-950 border border-forest-700 rounded-xl px-2.5 py-1.5 text-xs font-mono text-gray-200" />
+          </div>
+        </div>
+
+        <!-- 12 Hunting-Specific SVG Icons -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-[11px] font-semibold text-gray-300">Select Hunting Icon</label>
+            <span id="wp-selected-icon-name" class="text-[11px] font-mono text-amberGis">Tree Stand</span>
+          </div>
+          <div id="wp-icon-grid" class="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+
+        <!-- Icon Color Picker (8 Swatches + Hex Input) -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-[11px] font-semibold text-gray-300">Pin Badge Color</label>
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-mono text-gray-400">Hex:</span>
+              <input id="wp-input-hex" type="color" value="#f97316"
+                class="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0" />
+              <span id="wp-selected-hex-text" class="text-[11px] font-mono text-gray-300">#f97316</span>
+            </div>
+          </div>
+          <div id="wp-color-swatches" class="grid grid-cols-8 gap-2">
+            <!-- Populated via JS -->
+          </div>
+        </div>
+
+        <!-- Scouting Notes -->
+        <div>
+          <label class="block text-[11px] font-semibold text-gray-300 mb-1">Scouting Notes &amp; Sign Freshness</label>
+          <textarea id="wp-input-notes" rows="2" placeholder="Describe sign, tree species, shooting lanes, or deer travel direction..."
+            class="w-full bg-forest-950 border border-forest-600 focus:border-amberGis focus:outline-none rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500"></textarea>
+        </div>
+
+        <!-- Photo Attachments (Up to 3 Photos) -->
+        <div class="bg-forest-800/70 border border-forest-700 rounded-xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-semibold text-gray-200 flex items-center gap-1.5">
+              <i data-lucide="image-plus" class="w-3.5 h-3.5 text-amberGis"></i> Field &amp; Trail Cam Photos
+            </label>
+            <span id="wp-photo-counter" class="text-[11px] font-mono font-semibold text-emeraldSafe">0 / 3 photos</span>
+          </div>
+
+          <!-- Thumbnails Grid -->
+          <div id="wp-photo-grid" class="grid grid-cols-3 gap-2">
+            <!-- Populated via JS -->
+          </div>
+
+          <!-- Upload & Sample Photo Actions -->
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <label id="wp-upload-label"
+              class="flex-1 min-w-[140px] cursor-pointer py-2 px-3 rounded-xl bg-forest-900 hover:bg-forest-700 border border-forest-600 text-xs font-semibold text-gray-200 flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="upload" class="w-3.5 h-3.5 text-amberGis"></i>
+              <span>Upload Photo(s)</span>
+              <input id="wp-photo-input" type="file" accept="image/*" multiple class="hidden" />
+            </label>
+            <button id="btn-add-sample-photo" type="button"
+              class="py-2 px-3 rounded-xl bg-forest-900 hover:bg-forest-700 border border-emeraldSafe/40 text-emeraldSafe text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+              <span>+ Sample Snap</span>
+            </button>
+          </div>
+          <p class="text-[10px] text-gray-400">Images are automatically compressed (max 640px JPEG) for offline local storage.</p>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="flex items-center justify-between gap-2 px-4 py-3 bg-forest-800/90 border-t border-forest-700 shrink-0">
+        <button id="btn-delete-wp-modal" type="button"
+          class="hidden px-3 py-2 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/50 text-rose-300 text-xs font-semibold items-center gap-1.5 transition">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button id="btn-cancel-wp-modal" type="button"
+            class="px-3.5 py-2 rounded-xl bg-forest-900 hover:bg-forest-700 border border-forest-600 text-gray-300 text-xs font-medium transition">
+            Cancel
+          </button>
+          <button id="btn-save-wp-modal" type="button"
+            class="px-4 py-2 rounded-xl bg-amberGis text-forest-950 text-xs font-bold hover:brightness-110 transition flex items-center gap-1.5 shadow-lg">
+            <i data-lucide="check" class="w-4 h-4"></i> Save Waypoint
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL-SCREEN PHOTO LIGHTBOX VIEWER -->
+  <div id="photo-lightbox" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/90 backdrop-blur-md p-4">
+    <div class="relative max-w-2xl w-full flex flex-col items-center">
+      <button id="btn-close-lightbox" class="self-end mb-2 px-3 py-1.5 rounded-xl bg-forest-800 border border-forest-600 text-xs font-semibold text-white hover:bg-forest-700 flex items-center gap-1">
+        <i data-lucide="x" class="w-4 h-4"></i> Close Viewer
+      </button>
+      <img id="lightbox-img" src="" alt="Scouting Photo" class="max-h-[75vh] w-auto rounded-2xl border border-forest-600 shadow-2xl object-contain" />
+      <p id="lightbox-caption" class="mt-2.5 text-xs font-mono text-gray-300 text-center"></p>
+    </div>
+  </div>
+
+  <!-- TOAST MESSAGE BOX (No alert() used anywhere) -->
+  <div id="toast-box" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-xl bg-forest-900/95 border border-amberGis text-xs font-medium text-white shadow-2xl backdrop-blur-md"></div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // Initialize Lucide icons
+      lucide.createIcons();
+
+      // =========================================================================
+      // 1. RAUCHTOWN, PA CORE CONSTANTS, STATE & LEAFLET MAP INITIALIZATION
+      // =========================================================================
+      const RAUCHTOWN_COORDS = [41.1229, -77.2361];
+      const TWENTY_MILES_METERS = 20 * 1609.344; // ~32,186.9 meters
+
+      const WIND_TO_DEGREES = {
+        N: 180,
+        NE: 225,
+        E: 270,
+        SE: 315,
+        S: 0,
+        SW: 45,
+        W: 90,
+        WNW: 112.5,
+        NW: 135,
+      };
+
+      const state = {
+        windFrom: 'WNW',
+        windSpeed: 7,
+        thermal: 'rising',
+        slopeThreshold: 18,
+        interactionMode: null, // null | 'addPin' | 'drawRoute' | 'measure'
+        routePoints: [],
+        measurePoints: [],
+        liveHuntersEnabled: true,
+        myGpsCoords: [41.1142, -77.2395],
+        myGpsAccuracyM: 12,
+        myGpsIsReal: false,
+        walkRecording: false,
+        walkPoints: [], // { lat, lng, elevFt, ts }
+        walkStartTime: null,
+        walkElapsedSec: 0,
+      };
+
+      // Instantiate Leaflet Map centered on Rauchtown, PA
+      const map = L.map('map', {
+        center: RAUCHTOWN_COORDS,
+        zoom: 13,
+        minZoom: 9,
+        maxZoom: 18,
+        zoomControl: true,
+      });
+
+      L.control.scale({ imperial: true, metric: false, position: 'bottomright' }).addTo(map);
+
+      // Basemap tile layers
+      const basemaps = {
+        hillshade: L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',
+          {
+            attribution: 'Esri Elevation Hillshade • PA PASDA LiDAR',
+            maxZoom: 18,
+          }
+        ),
+        topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+          attribution: '© OpenTopoMap contributors',
+          maxZoom: 17,
+        }),
+        satellite: L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          {
+            attribution: 'Esri World Imagery',
+            maxZoom: 18,
+          }
+        ),
+      };
+
+      // Subtle semi-transparent topo contour reference overlay over Hillshade
+      const topoReferenceOverlay = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+        opacity: 0.28,
+        maxZoom: 17,
+      });
+
+      basemaps.hillshade.addTo(map);
+      topoReferenceOverlay.addTo(map);
+
+      // Feature layer groups
+      const layers = {
+        radiusRing: L.layerGroup().addTo(map),
+        publicLands: L.layerGroup().addTo(map),
+        understory: L.layerGroup().addTo(map),
+        steepness: L.layerGroup().addTo(map),
+        contours1ft: L.layerGroup().addTo(map),
+        aspect: L.layerGroup(),
+        habitatMast: L.layerGroup().addTo(map),
+        terrainFeatures: L.layerGroup().addTo(map),
+        corridors: L.layerGroup().addTo(map),
+        scentAndViewshed: L.layerGroup().addTo(map),
+        trailCams: L.layerGroup().addTo(map),
+        customPins: L.layerGroup().addTo(map),
+        accessRoute: L.layerGroup().addTo(map),
+        measureLayer: L.layerGroup().addTo(map),
+        walkTrackLayer: L.layerGroup().addTo(map),
+        liveHunters: L.layerGroup().addTo(map),
+      };
+
+      // =========================================================================
+      // 2. 20-MILE SCOUTING BOUNDARY & RAUCHTOWN CENTER MARKER
+      // =========================================================================
+      L.circle(RAUCHTOWN_COORDS, {
+        radius: TWENTY_MILES_METERS,
+        color: '#e59838',
+        weight: 2.5,
+        dashArray: '8, 6',
+        fillColor: '#e59838',
+        fillOpacity: 0.03,
+      })
+        .bindPopup('<b>20-Mile Rauchtown Scouting Zone</b><br/>Center: Rauchtown, PA (41.1229°N, 77.2361°W)')
+        .addTo(layers.radiusRing);
+
+      L.circleMarker(RAUCHTOWN_COORDS, {
+        radius: 6,
+        color: '#0b0f0d',
+        weight: 2,
+        fillColor: '#e59838',
+        fillOpacity: 1,
+      })
+        .bindTooltip('Rauchtown, PA Center', { permanent: false })
+        .addTo(layers.radiusRing);
+
+      // =========================================================================
+      // 3. REGIONAL PUBLIC LANDS (WITHIN ~20 MILES OF RAUCHTOWN, PA)
+      // =========================================================================
+      const publicLandPolygons = [
+        {
+          name: 'Bald Eagle State Forest (South Ridge / Dry Hollow)',
+          type: 'State Forest • WMU 4D',
+          color: '#10b981',
+          coords: [
+            [41.106, -77.265],
+            [41.108, -77.195],
+            [41.072, -77.192],
+            [41.068, -77.272],
+          ],
+        },
+        {
+          name: 'State Game Lands 114 (White Deer Ridge)',
+          type: 'PA Game Commission • WMU 4D',
+          color: '#34d399',
+          coords: [
+            [41.098, -77.155],
+            [41.101, -77.085],
+            [41.066, -77.088],
+            [41.064, -77.158],
+          ],
+        },
+        {
+          name: 'Tiadaghton State Forest (North Mountain Sector)',
+          type: 'State Forest • WMU 2G / 4D',
+          color: '#059669',
+          coords: [
+            [41.245, -77.335],
+            [41.252, -77.215],
+            [41.205, -77.210],
+            [41.198, -77.330],
+          ],
+        },
+        {
+          name: 'State Game Lands 75 (Larrys Creek / Western Sector)',
+          type: 'PA Game Commission • WMU 2G',
+          color: '#2dd4bf',
+          coords: [
+            [41.225, -77.435],
+            [41.230, -77.355],
+            [41.185, -77.352],
+            [41.180, -77.430],
+          ],
+        },
+      ];
+
+      publicLandPolygons.forEach((land) => {
+        L.polygon(land.coords, {
+          color: land.color,
+          weight: 2,
+          dashArray: '5,4',
+          fillColor: land.color,
+          fillOpacity: 0.14,
+        })
+          .bindPopup(`<b>${land.name}</b><br/><span class="text-xs text-gray-300">${land.type}</span>`)
+          .addTo(layers.publicLands);
+      });
+
+      // =========================================================================
+      // 4. LIDAR UNDERSTORY THICKNESS (1–6 FT RETURN DENSITY)
+      // =========================================================================
+      const understoryPolygons = [
+        {
+          type: 'dense',
+          label: 'Dry Hollow Mountain Laurel Bedding Thicket (>75% 1–6ft)',
+          coords: [
+            [41.1038, -77.2485],
+            [41.1045, -77.2415],
+            [41.0995, -77.2408],
+            [41.0988, -77.2478],
+          ],
+        },
+        {
+          type: 'dense',
+          label: 'Gann Run Escarpment Laurel Sanctuary (>75% 1–6ft)',
+          coords: [
+            [41.1155, -77.2110],
+            [41.1162, -77.2035],
+            [41.1112, -77.2028],
+            [41.1105, -77.2102],
+          ],
+        },
+        {
+          type: 'browse',
+          label: '2021 Select Timber Cut Regeneration (45–75% Browse)',
+          coords: [
+            [41.0945, -77.2305],
+            [41.0952, -77.2225],
+            [41.0898, -77.2218],
+            [41.0892, -77.2298],
+          ],
+        },
+      ];
+
+      understoryPolygons.forEach((poly) => {
+        const isDense = poly.type === 'dense';
+        L.polygon(poly.coords, {
+          color: isDense ? '#10b981' : '#f59e0b',
+          weight: 1.5,
+          fillColor: isDense ? '#059669' : '#d97706',
+          fillOpacity: isDense ? 0.34 : 0.28,
+        })
+          .bindPopup(`<b>LiDAR Understory (1–6 ft)</b><br/>${poly.label}`)
+          .addTo(layers.understory);
+      });
+
+      // =========================================================================
+      // 4B. CRISP SLOPE STEEPNESS SHADING LAYER (TIMBER HUNTS STYLE)
+      // =========================================================================
+      // Deterministic terrain slope model around Rauchtown / Bald Eagle Ridge / Nippenose Valley
+      function computeTerrainMetrics(lat, lng) {
+        // Bald Eagle Mountain ridge spine runs SW-NE south of Rauchtown (~41.092N)
+        const ridgeAxisLat = 41.092 + (lng + 77.236) * 0.08;
+        const distFromRidge = Math.abs(lat - ridgeAxisLat);
+        const ridgeProfile = Math.exp(-Math.pow(distFromRidge / 0.022, 2));
+
+        // Secondary hollows & benches (Dry Hollow, Bucks Gap, Gann Run)
+        const waveA = Math.sin(lat * 480) * Math.cos(lng * 430);
+        const waveB = Math.sin((lat + lng) * 920);
+        const benchFactor = Math.abs(waveA * 0.65 + waveB * 0.35);
+
+        // Elevation (ft ASL) ranging ~860 ft valley/creek up to ~1,960 ft ridge crown
+        const elevationFt = Math.round(865 + ridgeProfile * 980 + waveA * 110);
+
+        // Steepness angle in degrees (0° flat valley/bench up to ~48° steep escarpment)
+        const rawSlope =
+          3 +
+          ridgeProfile * 31 * (0.45 + 0.75 * benchFactor) +
+          Math.abs(Math.cos(lat * 640 + lng * 580)) * 9;
+        const slopeDeg = Math.max(0, Math.min(52, Number(rawSlope.toFixed(1))));
+
+        return { elevationFt, slopeDeg };
+      }
+
+      // Map slope degrees (0° to 50°+) to Timber Hunts-inspired color stops
+      function getSlopeColor(slopeDeg) {
+        if (slopeDeg < 8) return '#16a34a';   // Flat / gentle valley & bench
+        if (slopeDeg < 15) return '#4ade80';  // Mild bench / transition
+        if (slopeDeg < 22) return '#eab308';  // Moderate bedding bench
+        if (slopeDeg < 30) return '#f97316';  // Steep ridge pitch
+        if (slopeDeg < 38) return '#dc2626';  // Heavy escarpment
+        if (slopeDeg < 45) return '#7e22ce';  // Severe cliff / talus
+        return '#1d4ed8';                     // Extreme vertical ledge (45°–50°+)
+      }
+
+      // Human-readable label for a given slope angle threshold
+      function getSlopeCategoryLabel(slopeDeg) {
+        if (slopeDeg < 8) return 'Flat / Gentle';
+        if (slopeDeg < 15) return 'Mild Slope';
+        if (slopeDeg < 22) return 'Bedding Bench';
+        if (slopeDeg < 30) return 'Steep Pitch';
+        if (slopeDeg < 38) return 'Escarpment';
+        if (slopeDeg < 45) return 'Severe Cliff';
+        return 'Extreme Ledge';
+      }
+
+      // Crisp Canvas-backed Leaflet GridLayer for smooth, non-pixelated steepness shading
+      const SteepnessGridLayer = L.GridLayer.extend({
+        createTile: function (coords) {
+          const tile = document.createElement('canvas');
+          const size = this.getTileSize();
+          tile.width = size.x;
+          tile.height = size.y;
+
+          const ctx = tile.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+
+          const nwPoint = coords.scaleBy(size);
+          const zoom = coords.z;
+          const threshold = state.slopeThreshold;
+
+          // Build a compact 32x32 offscreen sample buffer (1,024 samples vs 16,384+)
+          // and smoothly upscale across the full 256x256 tile using bilinear interpolation.
+          const gridN = 32;
+          const sampleCanvas = document.createElement('canvas');
+          sampleCanvas.width = gridN;
+          sampleCanvas.height = gridN;
+          const sampleCtx = sampleCanvas.getContext('2d');
+          const imgData = sampleCtx.createImageData(gridN, gridN);
+          const data = imgData.data;
+
+          // Precompute 1D unprojected lat/lng arrays along X and Y axes of this tile
+          const lats = new Float64Array(gridN);
+          const lngs = new Float64Array(gridN);
+          for (let i = 0; i < gridN; i++) {
+            const frac = (i + 0.5) / gridN;
+            lats[i] = map.unproject(L.point(nwPoint.x, nwPoint.y + frac * size.y), zoom).lat;
+            lngs[i] = map.unproject(L.point(nwPoint.x + frac * size.x, nwPoint.y), zoom).lng;
+          }
+
+          let ptr = 0;
+          for (let gy = 0; gy < gridN; gy++) {
+            const lat = lats[gy];
+            for (let gx = 0; gx < gridN; gx++) {
+              const { slopeDeg } = computeTerrainMetrics(lat, lngs[gx]);
+              const hex = getSlopeColor(slopeDeg);
+              const r = parseInt(hex.slice(1, 3), 16);
+              const g = parseInt(hex.slice(3, 5), 16);
+              const b = parseInt(hex.slice(5, 7), 16);
+              const alpha = slopeDeg >= threshold ? 132 : 36;
+
+              data[ptr++] = r;
+              data[ptr++] = g;
+              data[ptr++] = b;
+              data[ptr++] = alpha;
+            }
+          }
+
+          sampleCtx.putImageData(imgData, 0, 0);
+          ctx.clearRect(0, 0, size.x, size.y);
+          ctx.drawImage(sampleCanvas, 0, 0, size.x, size.y);
+
+          return tile;
+        },
+      });
+
+      const steepnessTileLayer = new SteepnessGridLayer({
+        tileSize: 256,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 2,
+        zIndex: 250,
+      }).addTo(layers.steepness);
+
+      // Sync Steepness HUD controls & layer toggle
+      const slopeSlider = document.getElementById('slope-threshold-slider');
+      const slopeReadout = document.getElementById('slope-highlight-readout');
+      const slopeQuickBtn = document.getElementById('btn-toggle-slope-quick');
+      const layerSteepnessCheckbox = document.getElementById('layer-checkbox-steepness');
+      let slopeRedrawTimer = null;
+
+      function refreshSteepnessLayer(immediate = false) {
+        slopeReadout.textContent = `Focus: ≥${state.slopeThreshold}° (${getSlopeCategoryLabel(state.slopeThreshold).split(' ')[0]})`;
+        if (map.hasLayer(layers.steepness)) {
+          slopeQuickBtn.textContent = 'ON';
+          slopeQuickBtn.className = 'px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emeraldSafe font-bold';
+          if (layerSteepnessCheckbox) layerSteepnessCheckbox.checked = true;
+
+          clearTimeout(slopeRedrawTimer);
+          if (immediate) {
+            steepnessTileLayer.redraw();
+          } else {
+            // Debounce rapid slider drags so the UI stays responsive
+            slopeRedrawTimer = setTimeout(() => steepnessTileLayer.redraw(), 90);
+          }
+        } else {
+          slopeQuickBtn.textContent = 'OFF';
+          slopeQuickBtn.className = 'px-1.5 py-0.5 rounded bg-forest-800 border border-forest-600 text-gray-400 font-bold';
+          if (layerSteepnessCheckbox) layerSteepnessCheckbox.checked = false;
+        }
+      }
+
+      slopeSlider.addEventListener('input', (e) => {
+        state.slopeThreshold = Number(e.target.value);
+        refreshSteepnessLayer(false);
+      });
+
+      slopeSlider.addEventListener('change', () => {
+        refreshSteepnessLayer(true);
+      });
+
+      slopeQuickBtn.addEventListener('click', () => {
+        if (map.hasLayer(layers.steepness)) {
+          map.removeLayer(layers.steepness);
+        } else {
+          layers.steepness.addTo(map);
+        }
+        refreshSteepnessLayer(true);
+      });
+
+      // =========================================================================
+      // 4C. 1-FOOT LIDAR CONTOURS, SLOPE ASPECT & HABITAT/MAST LAYERS
+      // =========================================================================
+      function computeAspectAndHabitat(lat, lng) {
+        const { elevationFt, slopeDeg } = computeTerrainMetrics(lat, lng);
+        // Estimate compass aspect (0..360°) from elevation gradient across lat/lng
+        const dLat = 0.00025;
+        const dLng = 0.00025;
+        const eNorth = computeTerrainMetrics(lat + dLat, lng).elevationFt;
+        const eSouth = computeTerrainMetrics(lat - dLat, lng).elevationFt;
+        const eEast = computeTerrainMetrics(lat, lng + dLng).elevationFt;
+        const eWest = computeTerrainMetrics(lat, lng - dLng).elevationFt;
+        const dzDlat = eNorth - eSouth; // + means rising to north (south-facing slope)
+        const dzDlng = eEast - eWest;  // + means rising to east (west-facing slope)
+        // Downhill facing azimuth: 180° = South, 90° = East, 270° = West, 0° = North
+        const downhillRad = Math.atan2(-dzDlng, -dzDlat);
+        const aspectDeg = Math.round(((downhillRad * 180) / Math.PI + 360) % 360);
+
+        let aspectLabel = 'N';
+        if (aspectDeg >= 22.5 && aspectDeg < 67.5) aspectLabel = 'NE';
+        else if (aspectDeg >= 67.5 && aspectDeg < 112.5) aspectLabel = 'E';
+        else if (aspectDeg >= 112.5 && aspectDeg < 157.5) aspectLabel = 'SE';
+        else if (aspectDeg >= 157.5 && aspectDeg < 202.5) aspectLabel = 'S';
+        else if (aspectDeg >= 202.5 && aspectDeg < 247.5) aspectLabel = 'SW';
+        else if (aspectDeg >= 247.5 && aspectDeg < 292.5) aspectLabel = 'W';
+        else if (aspectDeg >= 292.5 && aspectDeg < 337.5) aspectLabel = 'NW';
+
+        const isWarmThermal = aspectDeg >= 115 && aspectDeg <= 235;
+        return { elevationFt, slopeDeg, aspectDeg, aspectLabel, isWarmThermal };
+      }
+
+      // 1-Foot LiDAR Contour GridLayer (renders crisp 1-ft, 5-ft index & 10-ft major contours when zoomed in)
+      const Contours1FtLayer = L.GridLayer.extend({
+        createTile: function (coords) {
+          const tile = document.createElement('canvas');
+          const size = this.getTileSize();
+          tile.width = size.x;
+          tile.height = size.y;
+
+          const ctx = tile.getContext('2d');
+          const nwPoint = coords.scaleBy(size);
+          const zoom = coords.z;
+
+          if (zoom < 13) {
+            return tile;
+          }
+
+          // Sample elevation on a 48x48 grid across the tile for fine 1-ft contour tracing
+          const n = 48;
+          const elevGrid = new Float32Array(n * n);
+          const lats = new Float64Array(n);
+          const lngs = new Float64Array(n);
+
+          for (let i = 0; i < n; i++) {
+            const frac = (i + 0.5) / n;
+            lats[i] = map.unproject(L.point(nwPoint.x, nwPoint.y + frac * size.y), zoom).lat;
+            lngs[i] = map.unproject(L.point(nwPoint.x + frac * size.x, nwPoint.y), zoom).lng;
+          }
+
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              elevGrid[r * n + c] = computeTerrainMetrics(lats[r], lngs[c]).elevationFt;
+            }
+          }
+
+          const stepPx = size.x / n;
+          ctx.lineCap = 'round';
+
+          // Check horizontal and vertical cell crossings at 1-ft intervals
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              const e0 = elevGrid[r * n + c];
+              const x0 = c * stepPx;
+              const y0 = r * stepPx;
+
+              if (c + 1 < n) {
+                const e1 = elevGrid[r * n + (c + 1)];
+                const minE = Math.min(e0, e1);
+                const maxE = Math.max(e0, e1);
+                for (let k = Math.ceil(minE); k <= Math.floor(maxE); k++) {
+                  const t = maxE === minE ? 0.5 : (k - e0) / (e1 - e0);
+                  const px = x0 + t * stepPx;
+                  const isMajor10 = k % 10 === 0;
+                  const isIndex5 = k % 5 === 0;
+                  if (zoom < 15 && !isIndex5) continue;
+
+                  ctx.strokeStyle = isMajor10
+                    ? 'rgba(253, 224, 71, 0.72)'
+                    : isIndex5
+                    ? 'rgba(254, 240, 138, 0.45)'
+                    : 'rgba(255, 255, 255, 0.22)';
+                  ctx.lineWidth = isMajor10 ? 1.35 : isIndex5 ? 0.9 : 0.55;
+                  ctx.beginPath();
+                  ctx.moveTo(px, y0);
+                  ctx.lineTo(px, y0 + stepPx);
+                  ctx.stroke();
+                }
+              }
+
+              if (r + 1 < n) {
+                const e2 = elevGrid[(r + 1) * n + c];
+                const minE = Math.min(e0, e2);
+                const maxE = Math.max(e0, e2);
+                for (let k = Math.ceil(minE); k <= Math.floor(maxE); k++) {
+                  const t = maxE === minE ? 0.5 : (k - e0) / (e2 - e0);
+                  const py = y0 + t * stepPx;
+                  const isMajor10 = k % 10 === 0;
+                  const isIndex5 = k % 5 === 0;
+                  if (zoom < 15 && !isIndex5) continue;
+
+                  ctx.strokeStyle = isMajor10
+                    ? 'rgba(253, 224, 71, 0.72)'
+                    : isIndex5
+                    ? 'rgba(254, 240, 138, 0.45)'
+                    : 'rgba(255, 255, 255, 0.22)';
+                  ctx.lineWidth = isMajor10 ? 1.35 : isIndex5 ? 0.9 : 0.55;
+                  ctx.beginPath();
+                  ctx.moveTo(x0, py);
+                  ctx.lineTo(x0 + stepPx, py);
+                  ctx.stroke();
+                }
+              }
+            }
+          }
+
+          return tile;
+        },
+      });
+
+      new Contours1FtLayer({
+        tileSize: 256,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 1,
+        zIndex: 270,
+      }).addTo(layers.contours1ft);
+
+      // Slope Aspect Shading Layer (warmer amber/orange on S/SE sun-facing thermal slopes, cool slate/teal on N/NE)
+      const AspectGridLayer = L.GridLayer.extend({
+        createTile: function (coords) {
+          const tile = document.createElement('canvas');
+          const size = this.getTileSize();
+          tile.width = size.x;
+          tile.height = size.y;
+
+          const ctx = tile.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+
+          const nwPoint = coords.scaleBy(size);
+          const zoom = coords.z;
+          const gridN = 28;
+          const sampleCanvas = document.createElement('canvas');
+          sampleCanvas.width = gridN;
+          sampleCanvas.height = gridN;
+          const sampleCtx = sampleCanvas.getContext('2d');
+          const imgData = sampleCtx.createImageData(gridN, gridN);
+          const data = imgData.data;
+
+          const lats = new Float64Array(gridN);
+          const lngs = new Float64Array(gridN);
+          for (let i = 0; i < gridN; i++) {
+            const frac = (i + 0.5) / gridN;
+            lats[i] = map.unproject(L.point(nwPoint.x, nwPoint.y + frac * size.y), zoom).lat;
+            lngs[i] = map.unproject(L.point(nwPoint.x + frac * size.x, nwPoint.y), zoom).lng;
+          }
+
+          let ptr = 0;
+          for (let r = 0; r < gridN; r++) {
+            for (let c = 0; c < gridN; c++) {
+              const info = computeAspectAndHabitat(lats[r], lngs[c]);
+              // Warm S/SE sun exposure vs cool N/NE shade
+              const sunFactor = Math.cos(((info.aspectDeg - 165) * Math.PI) / 180); // +1 near SSE, -1 near NNW
+              let rCol = 56, gCol = 189, bCol = 248;
+              if (sunFactor > 0.15) {
+                rCol = 251;
+                gCol = 146;
+                bCol = 60;
+              } else if (sunFactor < -0.15) {
+                rCol = 45;
+                gCol = 212;
+                bCol = 191;
+              } else {
+                rCol = 163;
+                gCol = 163;
+                bCol = 163;
+              }
+              const alpha = Math.min(125, Math.round(35 + Math.abs(sunFactor) * 75));
+              data[ptr++] = rCol;
+              data[ptr++] = gCol;
+              data[ptr++] = bCol;
+              data[ptr++] = alpha;
+            }
+          }
+
+          sampleCtx.putImageData(imgData, 0, 0);
+          ctx.drawImage(sampleCanvas, 0, 0, size.x, size.y);
+          return tile;
+        },
+      });
+
+      new AspectGridLayer({
+        tileSize: 256,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 1,
+        zIndex: 260,
+      }).addTo(layers.aspect);
+
+      // Habitat, Mast (White Oak / Red Oak) & Timber Harvest / Crop Rotation Zones
+      const habitatMastZones = [
+        {
+          name: 'White Oak Ridge Bench (High Acorn Mast)',
+          category: 'White Oak Canopy • Late-Season Preference',
+          color: '#eab308',
+          coords: [
+            [41.1052, -77.2345],
+            [41.1060, -77.2260],
+            [41.1010, -77.2252],
+            [41.1002, -77.2338],
+          ],
+          detail: 'Mature white oak stand along upper bench; heavy sweet acorn drop draws deer away from bitter acorns.',
+        },
+        {
+          name: 'Red Oak & Chestnut Oak Hollow Stand',
+          category: 'Red Oak / Mixed Hardwoods • Early–Mid Mast',
+          color: '#ea580c',
+          coords: [
+            [41.0968, -77.2435],
+            [41.0975, -77.2355],
+            [41.0922, -77.2348],
+            [41.0915, -77.2428],
+          ],
+          detail: 'Red oak canopy classification with rocky mid-slope bench; consistent autumn acorn mast.',
+        },
+        {
+          name: '2023 Patch Clear-Cut Regeneration Block',
+          category: 'Timber Harvest • Thick Young Browse',
+          color: '#84cc16',
+          coords: [
+            [41.1088, -77.2185],
+            [41.1095, -77.2115],
+            [41.1048, -77.2108],
+            [41.1040, -77.2178],
+          ],
+          detail: 'Recent timber harvest opening up canopy for woody shoots, briars, and daytime bedding cover.',
+        },
+        {
+          name: 'Nippenose Valley Winter Wheat / Corn Rotation',
+          category: 'Agricultural Crop Rotation • Evening Food',
+          color: '#22c55e',
+          coords: [
+            [41.1245, -77.2450],
+            [41.1255, -77.2350],
+            [41.1195, -77.2342],
+            [41.1185, -77.2442],
+          ],
+          detail: 'Rotated grain & cover crop parcel along valley floor; high evening feeding draw in cold weather.',
+        },
+      ];
+
+      habitatMastZones.forEach((zone) => {
+        L.polygon(zone.coords, {
+          color: zone.color,
+          weight: 2,
+          dashArray: '4,3',
+          fillColor: zone.color,
+          fillOpacity: 0.22,
+        })
+          .bindPopup(`
+            <div class="space-y-1">
+              <div class="font-bold text-white">${zone.name}</div>
+              <div class="text-[11px] font-mono text-amberGis">${zone.category}</div>
+              <div class="text-xs text-gray-300">${zone.detail}</div>
+            </div>
+          `)
+          .addTo(layers.habitatMast);
+      });
+
+      // =========================================================================
+      // 6. LEAST-COST DEER TRAVEL CORRIDORS
+      // =========================================================================
+      const corridors = [
+        {
+          name: 'Corridor A — Dry Hollow Laurel to Big Mountain Saddle',
+          coords: [
+            [41.1012, -77.2465],
+            [41.1015, -77.2442],
+            [41.1018, -77.2425],
+            [41.1045, -77.2395],
+          ],
+        },
+        {
+          name: 'Corridor B — Bucks Gap Contour Bench Run',
+          coords: [
+            [41.0985, -77.2340],
+            [41.0942, -77.2290],
+            [41.0918, -77.2252],
+            [41.0885, -77.2190],
+          ],
+        },
+      ];
+
+      corridors.forEach((corr) => {
+        L.polyline(corr.coords, {
+          color: '#38bdf8',
+          weight: 3.5,
+          dashArray: '10, 8',
+          className: 'corridor-animated',
+        })
+          .bindPopup(`<b>Least-Cost Travel Corridor</b><br/>${corr.name}`)
+          .addTo(layers.corridors);
+      });
+
+      // =========================================================================
+      // 7. CELLULAR TRAIL CAMERAS & RENDERER
+      // =========================================================================
+      const TRAIL_CAMS = [
+        {
+          id: 'cam-01',
+          name: 'Cam 01 — Dry Hollow Saddle',
+          coords: [41.1024, -77.2418],
+          lastTrigger: 'Today • 06:48 AM',
+          buckTag: 'Target Buck #04 (10-Pt)',
+          temp: '35°F • 30.18 inHg',
+          note: 'Daylight pass heading NNE along saddle pinch on WNW 7mph wind.',
+        },
+        {
+          id: 'cam-02',
+          name: 'Cam 02 — Bucks Gap Timber Edge',
+          coords: [41.0924, -77.2242],
+          lastTrigger: 'Yesterday • 04:42 PM',
+          buckTag: '8-Pt + 3 Does',
+          temp: '38°F • 30.14 inHg',
+          note: 'Staging on select-cut browse prior to entering white oak flat.',
+        },
+        {
+          id: 'cam-03',
+          name: 'Cam 03 — Rauchtown Hollow Creek',
+          coords: [41.1105, -77.2355],
+          lastTrigger: 'Yesterday • 05:19 AM',
+          buckTag: 'Mature 9-Pt (Wide)',
+          temp: '34°F • 30.11 inHg',
+          note: 'Using hollow thermal bench during pre-dawn transition.',
+        },
+      ];
+
+      function renderTrailCams() {
+        layers.trailCams.clearLayers();
+        const listEl = document.getElementById('trail-cam-list');
+        if (listEl) listEl.innerHTML = '';
+
+        TRAIL_CAMS.forEach((cam) => {
+          const camIcon = L.divIcon({
+            className: '',
+            html: `<div class="tactical-pin w-7 h-7 bg-amber-400 text-forest-950 border-2 border-forest-950 font-mono text-[10px] font-bold">CAM</div>`,
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
+          });
+
+          const marker = L.marker(cam.coords, { icon: camIcon })
+            .bindPopup(`
+              <div class="space-y-1">
+                <div class="font-bold text-amberGis">${cam.name}</div>
+                <div class="text-xs font-semibold text-white">${cam.buckTag}</div>
+                <div class="text-[11px] font-mono text-emeraldSafe">${cam.lastTrigger} • ${cam.temp}</div>
+                <div class="text-xs text-gray-300 pt-1">${cam.note}</div>
+              </div>
+            `)
+            .addTo(layers.trailCams);
+
+          if (listEl) {
+            const card = document.createElement('div');
+            card.className =
+              'p-2.5 rounded-xl bg-forest-800/80 border border-forest-700 hover:border-amberGis/60 cursor-pointer transition space-y-1';
+            card.innerHTML = `
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-white">${cam.name}</span>
+                <span class="text-[10px] font-mono text-emeraldSafe">${cam.lastTrigger}</span>
+              </div>
+              <div class="text-[11px] font-semibold text-amberGis">${cam.buckTag}</div>
+              <p class="text-[11px] text-gray-400">${cam.note}</p>
+            `;
+            card.addEventListener('click', () => {
+              map.flyTo(cam.coords, 15, { duration: 0.7 });
+              marker.openPopup();
+            });
+            listEl.appendChild(card);
+          }
+        });
+      }
+
+      // =========================================================================
+      // 8. WAYPOINTS (CUSTOM ICONS, COLORS & UP TO 3 PHOTOS) + SCENT ENGINE
+      // =========================================================================
+
+      // 11 Requested Hunting & Scouting SVG Icons
+      const HUNTING_ICONS = [
+        {
+          id: 'deer_trail',
+          name: 'Deer Trail',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4c-2 2-2 6 0 8V4z"/><path d="M11 4c2 2 2 6 0 8V4z"/><path d="M13 12c-2 2-2 6 0 8v-8z"/><path d="M15 12c2 2 2 6 0 8v-8z"/></svg>`,
+        },
+        {
+          id: 'buck',
+          name: 'Buck',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3l2 3-2 2"/><path d="M16 3l-2 3 2 2"/><path d="M10 6v3h4V6"/><path d="M7 11c0-1.5 2-2 5-2s5 .5 5 2v4l2 2v4h-2.5v-3h-9v3H5v-4l2-2v-4z"/></svg>`,
+        },
+        {
+          id: 'doe',
+          name: 'Doe',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="9" cy="7.5" rx="2.3" ry="1.3" transform="rotate(-25 9 7.5)"/><ellipse cx="15" cy="7.5" rx="2.3" ry="1.3" transform="rotate(25 15 7.5)"/><path d="M8 11c0-1.5 2-2 4-2s4 .5 4 2v4l2 2v4h-2.5v-3h-7v3H6v-4l2-2v-4z"/></svg>`,
+        },
+        {
+          id: 'bear',
+          name: 'Bear',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6.5" r="2.3"/><circle cx="17.5" cy="6.5" r="2.3"/><path d="M6 12c0-2.5 2.7-4 6-4s6 1.5 6 4c0 2-1 3.5-2 4.5v4.5h-3v-2.5h-2V21H8v-4.5c-1-1-2-2.5-2-4.5z"/><circle cx="12" cy="14.5" r="1.3" fill="currentColor"/></svg>`,
+        },
+        {
+          id: 'scat',
+          name: 'Scat',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor"><ellipse cx="8.5" cy="15.5" rx="3.2" ry="2.2" transform="rotate(-18 8.5 15.5)"/><ellipse cx="15.5" cy="15.5" rx="3.2" ry="2.2" transform="rotate(18 15.5 15.5)"/><ellipse cx="12" cy="10.5" rx="3.4" ry="2.3"/></svg>`,
+        },
+        {
+          id: 'rub',
+          name: 'Rub',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v18M14 3v18"/><path d="M8 9l8 2M8 14l8-2"/></svg>`,
+        },
+        {
+          id: 'scrape',
+          name: 'Scrape',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c4-3 12-3 16 0"/><path d="M7 14l2-4M12 13V8M17 14l-2-4"/><path d="M6 4h12"/></svg>`,
+        },
+        {
+          id: 'truck',
+          name: 'Truck',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14V7a2 2 0 0 1 2-2h9l4 4h2a2 2 0 0 1 2 2v3h-2"/><path d="M3 14h2"/><circle cx="7.5" cy="16.5" r="2"/><circle cx="17.5" cy="16.5" r="2"/><path d="M9.5 16.5h6"/></svg>`,
+        },
+        {
+          id: 'parking',
+          name: 'Parking',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9.5 16V8h3.5a2.3 2.3 0 0 1 0 4.6H9.5"/></svg>`,
+        },
+        {
+          id: 'boundary',
+          name: 'Boundary',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4"/><path d="M4 5h13l-2.5 3.5L17 12H4"/><path d="M9 20h11"/></svg>`,
+        },
+        {
+          id: 'research',
+          name: 'Research',
+          svg: `<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/><path d="M11 8v6M8 11h6"/></svg>`,
+        },
+      ];
+
+      // 8 Tactical & High-Visibility Color Swatches
+      const COLOR_SWATCHES = [
+        { name: 'Blaze Orange', hex: '#f97316' },
+        { name: 'Emerald', hex: '#10b981' },
+        { name: 'Sky Blue', hex: '#0ea5e9' },
+        { name: 'Amber Gold', hex: '#eab308' },
+        { name: 'Crimson Red', hex: '#ef4444' },
+        { name: 'Violet', hex: '#a855f7' },
+        { name: 'Hot Pink', hex: '#ec4899' },
+        { name: 'Tactical White', hex: '#f8fafc' },
+      ];
+
+      function getIconMeta(iconId) {
+        return HUNTING_ICONS.find((i) => i.id === iconId) || HUNTING_ICONS[0];
+      }
+
+      // Helper: Determine crisp contrasting text color (#0b0f0d vs #ffffff) for any hex badge
+      function getContrastText(hex) {
+        const clean = (hex || '#f97316').replace('#', '');
+        const r = parseInt(clean.substring(0, 2), 16) || 0;
+        const g = parseInt(clean.substring(2, 4), 16) || 0;
+        const b = parseInt(clean.substring(4, 6), 16) || 0;
+        const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return luminance > 0.6 ? '#0b0f0d' : '#ffffff';
+      }
+
+      const DEFAULT_WAYPOINTS = [
+        {
+          id: 'stand-1',
+          type: 'buck',
+          icon: 'buck',
+          color: '#10b981',
+          label: 'Buck Sighting — Big Mountain Saddle',
+          coords: [41.1012, -77.2422],
+          idealWinds: ['WNW', 'NW', 'N'],
+          dangerBearing: 300,
+          shootingAzimuth: 35,
+          notes: 'Mature buck cruising saddle funnel between Dry Hollow laurel and north oak benches.',
+          photos: [],
+        },
+        {
+          id: 'stand-2',
+          type: 'deer_trail',
+          icon: 'deer_trail',
+          color: '#0ea5e9',
+          label: 'Primary Deer Trail — Bucks Gap Bench',
+          coords: [41.0912, -77.2248],
+          idealWinds: ['WNW', 'NW', 'SW'],
+          dangerBearing: 290,
+          shootingAzimuth: 15,
+          notes: 'Well-worn contour bench trail connecting select-cut browse and white oak mast.',
+          photos: [],
+        },
+        {
+          id: 'stand-3',
+          type: 'research',
+          icon: 'research',
+          color: '#eab308',
+          label: 'Scout Research Point — Gann Run Rim',
+          coords: [41.1128, -77.2055],
+          idealWinds: ['N', 'NW', 'E'],
+          dangerBearing: 140,
+          shootingAzimuth: 245,
+          notes: 'Verify thermal drift and oak mast drop along Nippenose Valley rim.',
+          photos: [],
+        },
+        {
+          id: 'scrape-1',
+          type: 'scrape',
+          icon: 'scrape',
+          color: '#f97316',
+          label: 'Dry Hollow Primary Lick Branch',
+          coords: [41.1021, -77.2442],
+          idealWinds: ['WNW', 'NW'],
+          notes: 'Fresh pawed dirt + overhanging chestnut oak branch worked daily.',
+          photos: [],
+        },
+        {
+          id: 'park-1',
+          type: 'parking',
+          icon: 'parking',
+          color: '#a855f7',
+          label: 'Rauchtown Creek Trailhead Parking',
+          coords: [41.1155, -77.2495],
+          idealWinds: ['WNW', 'NW'],
+          notes: 'Low-impact gravel pull-off along PA-880 / Rauchtown Rd.',
+          photos: [],
+        },
+      ];
+
+      let waypoints = [];
+      try {
+        const saved = localStorage.getItem('localtract_rauchtown_pins_v2');
+        waypoints = saved ? JSON.parse(saved) : [...DEFAULT_WAYPOINTS];
+      } catch (e) {
+        waypoints = [...DEFAULT_WAYPOINTS];
+      }
+
+      function saveWaypoints() {
+        try {
+          localStorage.setItem('localtract_rauchtown_pins_v2', JSON.stringify(waypoints));
+        } catch (e) {
+          showToast('Storage nearly full — try removing older photos.');
+        }
+      }
+
+      // Compute destination lat/lng given start point, bearing (degrees), and distance (meters)
+      function destinationPoint(lat, lng, bearingDeg, distanceMeters) {
+        const R = 6378137;
+        const brng = (bearingDeg * Math.PI) / 180;
+        const lat1 = (lat * Math.PI) / 180;
+        const lon1 = (lng * Math.PI) / 180;
+
+        const lat2 = Math.asin(
+          Math.sin(lat1) * Math.cos(distanceMeters / R) +
+            Math.cos(lat1) * Math.sin(distanceMeters / R) * Math.cos(brng)
+        );
+        const lon2 =
+          lon1 +
+          Math.atan2(
+            Math.sin(brng) * Math.sin(distanceMeters / R) * Math.cos(lat1),
+            Math.cos(distanceMeters / R) - Math.sin(lat1) * Math.sin(lat2)
+          );
+
+        return [(lat2 * 180) / Math.PI, (lon2 * 180) / Math.PI];
+      }
+
+      // Build cone polygon points
+      function createConePolygon(origin, centerBearing, spreadDeg, lengthMeters) {
+        const pts = [origin];
+        const steps = 14;
+        const startAngle = centerBearing - spreadDeg / 2;
+        const stepAngle = spreadDeg / steps;
+        for (let i = 0; i <= steps; i++) {
+          pts.push(destinationPoint(origin[0], origin[1], startAngle + i * stepAngle, lengthMeters));
+        }
+        pts.push(origin);
+        return pts;
+      }
+
+      // Check angular difference (0..180)
+      function angleDiff(a, b) {
+        return Math.abs(((a - b + 540) % 360) - 180);
+      }
+
+      // Open full-screen photo lightbox
+      window.openPhotoLightbox = function (src, caption) {
+        const lb = document.getElementById('photo-lightbox');
+        document.getElementById('lightbox-img').src = src;
+        document.getElementById('lightbox-caption').textContent = caption || 'Field Scouting Photo';
+        lb.classList.remove('hidden');
+        lb.classList.add('flex');
+      };
+
+      document.getElementById('btn-close-lightbox').addEventListener('click', () => {
+        const lb = document.getElementById('photo-lightbox');
+        lb.classList.add('hidden');
+        lb.classList.remove('flex');
+      });
+
+      document.getElementById('photo-lightbox').addEventListener('click', (e) => {
+        if (e.target.id === 'photo-lightbox') {
+          e.currentTarget.classList.add('hidden');
+          e.currentTarget.classList.remove('flex');
+        }
+      });
+
+      // Render all pins, dynamic scent cones, 45-yard bow viewsheds, and Stand Wind Matrix
+      function renderWaypointsAndScent() {
+        layers.customPins.clearLayers();
+        layers.scentAndViewshed.clearLayers();
+
+        const standListEl = document.getElementById('stand-status-list');
+        const customListEl = document.getElementById('custom-pins-list');
+        const countBadge = document.getElementById('waypoint-count-badge');
+        standListEl.innerHTML = '';
+        customListEl.innerHTML = '';
+        countBadge.textContent = waypoints.length;
+
+        const baseBlowTo = WIND_TO_DEGREES[state.windFrom] ?? 112.5;
+        const thermalDeflection = state.thermal === 'rising' ? -14 : 16;
+        const effectiveScentBearing = (baseBlowTo + thermalDeflection + 360) % 360;
+        const scentLengthMeters = 240 + state.windSpeed * 18;
+
+        waypoints.forEach((wp) => {
+          const iconId = wp.icon || wp.type || 'buck';
+          const isStand =
+            typeof wp.dangerBearing === 'number' ||
+            (Array.isArray(wp.idealWinds) && (wp.id || '').startsWith('stand-'));
+          const badgeColor = wp.color || (isStand ? '#10b981' : '#f97316');
+          const iconMeta = getIconMeta(iconId);
+          const photos = Array.isArray(wp.photos) ? wp.photos : [];
+
+          // Evaluate Stand Wind Advantage
+          let isOptimal = true;
+          if (isStand) {
+            if (wp.idealWinds && wp.idealWinds.includes(state.windFrom)) {
+              isOptimal = true;
+            } else if (typeof wp.dangerBearing === 'number') {
+              isOptimal = angleDiff(effectiveScentBearing, wp.dangerBearing) > 48;
+            } else {
+              isOptimal = false;
+            }
+          }
+
+          // 1. Draw Scent Drift Cone & 45-Yard Bow Shooting Cone for Tree Stands
+          if (isStand) {
+            const scentCoords = createConePolygon(wp.coords, effectiveScentBearing, 34, scentLengthMeters);
+            L.polygon(scentCoords, {
+              color: isOptimal ? '#34d399' : '#f43f5e',
+              weight: 1.5,
+              fillColor: isOptimal ? '#34d399' : '#f43f5e',
+              fillOpacity: 0.24,
+            })
+              .bindPopup(`
+                <div class="font-bold ${isOptimal ? 'text-emeraldSafe' : 'text-rose-400'}">
+                  ${isOptimal ? '✓ OPTIMAL SCENT STREAM' : '⚠ BLOWN SCENT WARNING'}
+                </div>
+                <div class="text-xs text-gray-300 mt-1">
+                  Wind: <b>${state.windFrom} @ ${state.windSpeed} mph</b> (${state.thermal === 'rising' ? 'AM Rising Thermal' : 'PM Falling Thermal'})<br/>
+                  Scent Plume Reach: ~${Math.round(scentLengthMeters * 1.0936)} yds
+                </div>
+              `)
+              .addTo(layers.scentAndViewshed);
+
+            const shootAz = wp.shootingAzimuth ?? 30;
+            const bowConeCoords = createConePolygon(wp.coords, shootAz, 65, 45);
+            L.polygon(bowConeCoords, {
+              color: '#e59838',
+              weight: 1.2,
+              dashArray: '3,3',
+              fillColor: '#e59838',
+              fillOpacity: 0.28,
+            }).addTo(layers.scentAndViewshed);
+          }
+
+          // 2. Render Custom SVG & Color Marker + Photo Count Pill
+          const contrastInk = getContrastText(badgeColor);
+          const photoPill =
+            photos.length > 0
+              ? `<span style="position:absolute;top:-5px;right:-6px;background:#111714;color:#e59838;border:1px solid #e59838;border-radius:9999px;font-size:9px;font-family:'JetBrains Mono',monospace;font-weight:700;padding:0 4px;line-height:13px;">📷${photos.length}</span>`
+              : '';
+
+          const pinIcon = L.divIcon({
+            className: '',
+            html: `
+              <div class="tactical-pin relative w-8 h-8 border-2"
+                   style="background-color:${badgeColor}; border-color:#0b0f0d; color:${contrastInk};">
+                ${iconMeta.svg}
+                ${photoPill}
+              </div>
+            `,
+            iconSize: [32, 32],
+            iconAnchor: [16, 16],
+          });
+
+          // Build Rich Popup HTML with Photo Gallery + Edit/Delete Buttons
+          const popupContainer = document.createElement('div');
+          popupContainer.className = 'min-w-[235px] max-w-[270px] space-y-2';
+
+          let photosHtml = '';
+          if (photos.length > 0) {
+            const thumbs = photos
+              .map(
+                (src, idx) => `
+                  <button type="button" data-photo-idx="${idx}" class="popup-photo-thumb relative group rounded-lg overflow-hidden border border-forest-600 hover:border-amberGis aspect-square bg-forest-950">
+                    <img src="${src}" alt="Photo ${idx + 1}" class="w-full h-full object-cover" />
+                  </button>
+                `
+              )
+              .join('');
+            photosHtml = `
+              <div class="pt-1">
+                <div class="text-[10px] font-mono text-gray-400 mb-1">Attached Photos (${photos.length}/3 — tap to expand):</div>
+                <div class="grid grid-cols-3 gap-1.5">${thumbs}</div>
+              </div>
+            `;
+          }
+
+          popupContainer.innerHTML = `
+            <div class="flex items-start gap-2">
+              <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0 border border-black/40"
+                   style="background-color:${badgeColor}; color:${contrastInk};">
+                ${iconMeta.svg}
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-[10px] font-mono uppercase text-gray-400">${iconMeta.name}</div>
+                <div class="font-bold text-white text-sm leading-snug">${wp.label}</div>
+              </div>
+            </div>
+            ${
+              isStand
+                ? `<div class="inline-block px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                    isOptimal ? 'bg-emerald-500/20 text-emeraldSafe' : 'bg-rose-500/20 text-rose-400'
+                  }">${isOptimal ? 'GREEN: WIND ADVANTAGE' : 'RED: SCENT BLOWN INTO BEDDING'}</div>`
+                : ''
+            }
+            <div class="text-xs text-gray-300 leading-relaxed">${wp.notes || 'Custom field waypoint.'}</div>
+            <div class="text-[10px] font-mono text-gray-400">
+              ${wp.coords[0].toFixed(5)}°N, ${Math.abs(wp.coords[1]).toFixed(5)}°W • Wind: ${(wp.idealWinds || []).join(', ')}
+            </div>
+            ${photosHtml}
+            <div class="flex items-center gap-1.5 pt-1.5 border-t border-forest-700">
+              <button type="button" class="popup-edit-btn flex-1 py-1.5 px-2.5 rounded-lg bg-amberGis text-forest-950 font-bold text-[11px] hover:brightness-110 transition">
+                Edit Pin / Photos
+              </button>
+              <button type="button" class="popup-del-btn py-1.5 px-2.5 rounded-lg bg-rose-950/80 border border-rose-500/40 text-rose-300 font-semibold text-[11px] hover:bg-rose-900 transition">
+                Delete
+              </button>
+            </div>
+          `;
+
+          // Wire up popup gallery clicks & Edit/Delete handlers
+          popupContainer.querySelectorAll('.popup-photo-thumb').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const idx = Number(btn.dataset.photoIdx);
+              window.openPhotoLightbox(photos[idx], `${wp.label} — Photo ${idx + 1} of ${photos.length}`);
+            });
+          });
+
+          popupContainer.querySelector('.popup-edit-btn').addEventListener('click', () => {
+            map.closePopup();
+            openWaypointModal({ existingWaypoint: wp });
+          });
+
+          popupContainer.querySelector('.popup-del-btn').addEventListener('click', () => {
+            map.closePopup();
+            waypoints = waypoints.filter((w) => w.id !== wp.id);
+            saveWaypoints();
+            renderWaypointsAndScent();
+            showToast(`Deleted "${wp.label}"`);
+          });
+
+          const marker = L.marker(wp.coords, { icon: pinIcon, draggable: true })
+            .bindPopup(popupContainer)
+            .addTo(layers.customPins);
+
+          // Allow dragging waypoint directly on map to fine-tune position
+          marker.on('dragend', (ev) => {
+            const newPos = ev.target.getLatLng();
+            wp.coords = [Number(newPos.lat.toFixed(5)), Number(newPos.lng.toFixed(5))];
+            saveWaypoints();
+            renderWaypointsAndScent();
+            showToast(`Updated coordinates for "${wp.label}"`);
+          });
+
+          // 3. Populate Stand Wind Advantage Matrix
+          if (isStand) {
+            const standCard = document.createElement('div');
+            standCard.className = `p-2.5 rounded-xl border cursor-pointer transition ${
+              isOptimal
+                ? 'bg-emerald-950/30 border-emerald-500/40 hover:border-emeraldSafe'
+                : 'bg-rose-950/30 border-rose-500/40 hover:border-rose-400'
+            }`;
+            standCard.innerHTML = `
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-white truncate">${wp.label}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
+                  isOptimal ? 'bg-emerald-500/20 text-emeraldSafe' : 'bg-rose-500/20 text-rose-400'
+                }">
+                  ${isOptimal ? 'OPTIMAL' : 'BLOWN'}
+                </span>
+              </div>
+              <div class="flex items-center justify-between text-[10px] text-gray-400 font-mono mt-1">
+                <span>Ideal: ${(wp.idealWinds || []).join('/')}</span>
+                <span>45yd Bow Lane Ready</span>
+              </div>
+            `;
+            standCard.addEventListener('click', () => {
+              map.flyTo(wp.coords, 15, { duration: 0.7 });
+            });
+            standListEl.appendChild(standCard);
+          }
+
+          // 4. Populate Saved Waypoints List in Field Tools Tab
+          const item = document.createElement('div');
+          item.className = 'flex items-center justify-between p-2 rounded-xl bg-forest-800/80 border border-forest-700 hover:border-forest-500 text-xs transition';
+          item.innerHTML = `
+            <div class="flex items-center gap-2.5 min-w-0 pr-2 cursor-pointer flex-1 wp-fly-target">
+              <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0 border border-black/40"
+                   style="background-color:${badgeColor}; color:${contrastInk};">
+                ${iconMeta.svg}
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-semibold text-gray-100 truncate">${wp.label}</span>
+                  ${
+                    photos.length > 0
+                      ? `<span class="px-1.5 py-0.2 rounded bg-forest-950 border border-amberGis/40 text-amberGis font-mono text-[9px] shrink-0">📷 ${photos.length}</span>`
+                      : ''
+                  }
+                </div>
+                <div class="text-[10px] font-mono text-gray-400 truncate">${iconMeta.name} • ${wp.coords[0].toFixed(4)}°N, ${Math.abs(wp.coords[1]).toFixed(4)}°W</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button class="edit-pin-btn p-1.5 rounded-lg text-gray-300 hover:text-amberGis hover:bg-forest-900" title="Edit Icon, Color & Photos">
+                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              </button>
+              <button class="delete-pin-btn p-1.5 rounded-lg text-gray-400 hover:text-rose-400 hover:bg-forest-900" title="Remove Pin">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          `;
+          item.querySelector('.wp-fly-target').addEventListener('click', () => {
+            map.flyTo(wp.coords, 15, { duration: 0.7 });
+            marker.openPopup();
+          });
+          item.querySelector('.edit-pin-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            openWaypointModal({ existingWaypoint: wp });
+          });
+          item.querySelector('.delete-pin-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            waypoints = waypoints.filter((w) => w.id !== wp.id);
+            saveWaypoints();
+            renderWaypointsAndScent();
+            showToast('Waypoint removed');
+          });
+          customListEl.appendChild(item);
+        });
+
+        lucide.createIcons();
+      }
+
+      // =========================================================================
+      // 10B. WAYPOINT CREATION & EDITING MODAL LOGIC (ICONS, COLORS, 3 PHOTOS)
+      // =========================================================================
+      const wpModalState = {
+        editingId: null,
+        selectedIcon: 'stand',
+        selectedColor: '#f97316',
+        photos: [], // Array of up to 3 compressed JPEG data URLs
+      };
+
+      const wpModal = document.getElementById('waypoint-modal');
+      const wpIconGrid = document.getElementById('wp-icon-grid');
+      const wpColorSwatches = document.getElementById('wp-color-swatches');
+      const wpPhotoGrid = document.getElementById('wp-photo-grid');
+      const wpPhotoInput = document.getElementById('wp-photo-input');
+
+      // Render Icon Selector Grid
+      function renderIconSelector() {
+        wpIconGrid.innerHTML = '';
+        HUNTING_ICONS.forEach((iconObj) => {
+          const isSelected = wpModalState.selectedIcon === iconObj.id;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.title = iconObj.name;
+          btn.className = `flex flex-col items-center justify-center gap-1 p-2 rounded-xl border text-[10px] font-medium transition ${
+            isSelected
+              ? 'bg-amberGis/20 border-amberGis text-amberGis shadow-inner'
+              : 'bg-forest-950 border-forest-700 text-gray-300 hover:border-forest-500'
+          }`;
+          btn.innerHTML = `
+            ${iconObj.svg}
+            <span class="truncate w-full text-center">${iconObj.name.split(' ')[0]}</span>
+          `;
+          btn.addEventListener('click', () => {
+            wpModalState.selectedIcon = iconObj.id;
+            document.getElementById('wp-selected-icon-name').textContent = iconObj.name;
+            renderIconSelector();
+            updateLiveBadgePreview();
+          });
+          wpIconGrid.appendChild(btn);
+        });
+      }
+
+      // Render Color Swatches
+      function renderColorSwatches() {
+        wpColorSwatches.innerHTML = '';
+        COLOR_SWATCHES.forEach((swatch) => {
+          const isSelected = wpModalState.selectedColor.toLowerCase() === swatch.hex.toLowerCase();
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.title = swatch.name;
+          btn.className = `h-7 rounded-lg border-2 transition transform ${
+            isSelected ? 'border-white scale-110 shadow-md' : 'border-forest-700 hover:scale-105'
+          }`;
+          btn.style.backgroundColor = swatch.hex;
+          btn.addEventListener('click', () => {
+            wpModalState.selectedColor = swatch.hex;
+            document.getElementById('wp-input-hex').value = swatch.hex;
+            document.getElementById('wp-selected-hex-text').textContent = swatch.hex;
+            renderColorSwatches();
+            updateLiveBadgePreview();
+          });
+          wpColorSwatches.appendChild(btn);
+        });
+      }
+
+      // Live Preview of the Pin Badge in Modal Header
+      function updateLiveBadgePreview() {
+        const badge = document.getElementById('wp-modal-live-badge');
+        const meta = getIconMeta(wpModalState.selectedIcon);
+        badge.style.backgroundColor = wpModalState.selectedColor;
+        badge.style.borderColor = '#0b0f0d';
+        badge.style.color = getContrastText(wpModalState.selectedColor);
+        badge.innerHTML = meta.svg;
+      }
+
+      // Render Up to 3 Photo Thumbnails in Modal
+      function renderModalPhotos() {
+        wpPhotoGrid.innerHTML = '';
+        const count = wpModalState.photos.length;
+        document.getElementById('wp-photo-counter').textContent = `${count} / 3 photos`;
+
+        for (let i = 0; i < 3; i++) {
+          const slot = document.createElement('div');
+          if (wpModalState.photos[i]) {
+            slot.className = 'relative aspect-square rounded-xl overflow-hidden border border-forest-600 bg-forest-950 group';
+            slot.innerHTML = `
+              <img src="${wpModalState.photos[i]}" alt="Waypoint photo ${i + 1}" class="w-full h-full object-cover cursor-pointer" />
+              <button type="button" title="Remove photo"
+                class="remove-photo-btn absolute top-1 right-1 w-6 h-6 rounded-full bg-black/80 hover:bg-rose-600 text-white text-xs font-bold flex items-center justify-center border border-white/20 transition">
+                ×
+              </button>
+              <span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-mono text-gray-200">#${i + 1}</span>
+            `;
+            slot.querySelector('img').addEventListener('click', () => {
+              window.openPhotoLightbox(wpModalState.photos[i], `Waypoint Photo #${i + 1}`);
+            });
+            slot.querySelector('.remove-photo-btn').addEventListener('click', () => {
+              wpModalState.photos.splice(i, 1);
+              renderModalPhotos();
+            });
+          } else {
+            slot.className = 'aspect-square rounded-xl border border-dashed border-forest-600 bg-forest-950/60 flex flex-col items-center justify-center text-gray-500 text-[10px] font-mono';
+            slot.innerHTML = `<span>Slot ${i + 1}</span><span class="text-[9px]">Empty</span>`;
+          }
+          wpPhotoGrid.appendChild(slot);
+        }
+      }
+
+      // Compress uploaded image via offscreen HTML5 Canvas (max 640px, JPEG 0.75)
+      function compressImageFile(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+              const MAX_WIDTH = 640;
+              let width = img.width;
+              let height = img.height;
+              if (width > MAX_WIDTH) {
+                height = Math.round((height * MAX_WIDTH) / width);
+                width = MAX_WIDTH;
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, width, height);
+              resolve(canvas.toDataURL('image/jpeg', 0.75));
+            };
+            img.onerror = reject;
+            img.src = ev.target.result;
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      // Generate a realistic annotated field scouting snapshot on Canvas for instant testing
+      function generateSampleScoutingPhoto() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = 420;
+        const ctx = canvas.getContext('2d');
+
+        // Forest dusk gradient backdrop
+        const grad = ctx.createLinearGradient(0, 0, 0, 420);
+        grad.addColorStop(0, '#16241c');
+        grad.addColorStop(0.55, '#25382b');
+        grad.addColorStop(1, '#1c1915');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 640, 420);
+
+        // Stylized oak trunks & canopy silhouettes
+        ctx.fillStyle = '#0e1611';
+        [75, 195, 430, 555].forEach((x, idx) => {
+          ctx.fillRect(x, 0, 26 + idx * 4, 340);
+        });
+
+        // Fresh dirt scrape oval & hoof prints on forest floor
+        ctx.fillStyle = '#3b2b1e';
+        ctx.beginPath();
+        ctx.ellipse(320, 335, 135, 42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#6b4f38';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Hoof track imprints
+        ctx.fillStyle = '#1b120b';
+        [
+          [285, 330],
+          [340, 342],
+          [310, 322],
+        ].forEach(([hx, hy]) => {
+          ctx.beginPath();
+          ctx.ellipse(hx - 4, hy, 5, 11, -0.2, 0, Math.PI * 2);
+          ctx.ellipse(hx + 4, hy, 5, 11, 0.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Trail-cam style telemetry HUD bar at bottom
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+        ctx.fillRect(0, 384, 640, 36);
+        ctx.fillStyle = '#e59838';
+        ctx.font = 'bold 14px monospace';
+        const iconName = getIconMeta(wpModalState.selectedIcon).name.toUpperCase();
+        ctx.fillText(`LOCALTRACT FIELD SNAP • ${iconName} • WMU 4D RAUCHTOWN`, 16, 407);
+
+        return canvas.toDataURL('image/jpeg', 0.82);
+      }
+
+      // Handle file input uploads (up to 3 photos)
+      wpPhotoInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+
+        const remaining = 3 - wpModalState.photos.length;
+        if (remaining <= 0) {
+          showToast('Maximum of 3 photos reached per waypoint.');
+          wpPhotoInput.value = '';
+          return;
+        }
+
+        const toProcess = files.slice(0, remaining);
+        if (files.length > remaining) {
+          showToast(`Only adding ${remaining} photo(s) — max 3 per waypoint.`);
+        }
+
+        for (const file of toProcess) {
+          try {
+            const compressed = await compressImageFile(file);
+            wpModalState.photos.push(compressed);
+          } catch (err) {
+            showToast('Could not process one of the selected images.');
+          }
+        }
+        wpPhotoInput.value = '';
+        renderModalPhotos();
+      });
+
+      // Handle "+ Sample Snap" button
+      document.getElementById('btn-add-sample-photo').addEventListener('click', () => {
+        if (wpModalState.photos.length >= 3) {
+          showToast('Maximum of 3 photos reached per waypoint.');
+          return;
+        }
+        wpModalState.photos.push(generateSampleScoutingPhoto());
+        renderModalPhotos();
+        showToast('Added annotated field photo');
+      });
+
+      // Handle custom hex color input
+      document.getElementById('wp-input-hex').addEventListener('input', (e) => {
+        wpModalState.selectedColor = e.target.value;
+        document.getElementById('wp-selected-hex-text').textContent = e.target.value;
+        renderColorSwatches();
+        updateLiveBadgePreview();
+      });
+
+      // Sync coordinate inputs with header display
+      function syncModalCoordHeader() {
+        const lat = parseFloat(document.getElementById('wp-input-lat').value) || RAUCHTOWN_COORDS[0];
+        const lng = parseFloat(document.getElementById('wp-input-lng').value) || RAUCHTOWN_COORDS[1];
+        document.getElementById('wp-modal-coords-display').textContent = `${lat.toFixed(5)}°N, ${Math.abs(lng).toFixed(5)}°W`;
+      }
+      document.getElementById('wp-input-lat').addEventListener('input', syncModalCoordHeader);
+      document.getElementById('wp-input-lng').addEventListener('input', syncModalCoordHeader);
+
+      // Open Modal for Creating or Editing a Waypoint
+      function openWaypointModal({ coords = null, existingWaypoint = null } = {}) {
+        const delBtn = document.getElementById('btn-delete-wp-modal');
+
+        if (existingWaypoint) {
+          wpModalState.editingId = existingWaypoint.id;
+          wpModalState.selectedIcon = existingWaypoint.icon || existingWaypoint.type || 'stand';
+          wpModalState.selectedColor = existingWaypoint.color || '#f97316';
+          wpModalState.photos = Array.isArray(existingWaypoint.photos) ? [...existingWaypoint.photos] : [];
+
+          document.getElementById('wp-modal-title').textContent = 'Edit Scouting Waypoint';
+          document.getElementById('wp-input-label').value = existingWaypoint.label || '';
+          document.getElementById('wp-input-wind').value = (existingWaypoint.idealWinds && existingWaypoint.idealWinds[0]) || 'WNW';
+          document.getElementById('wp-input-lat').value = existingWaypoint.coords[0].toFixed(5);
+          document.getElementById('wp-input-lng').value = existingWaypoint.coords[1].toFixed(5);
+          document.getElementById('wp-input-notes').value = existingWaypoint.notes || '';
+          delBtn.classList.remove('hidden');
+          delBtn.classList.add('flex');
+        } else {
+          const targetCoords = coords || [map.getCenter().lat, map.getCenter().lng];
+          wpModalState.editingId = null;
+          wpModalState.selectedIcon = 'deer_trail';
+          wpModalState.selectedColor = '#f97316';
+          wpModalState.photos = [];
+
+          document.getElementById('wp-modal-title').textContent = 'New Scouting Waypoint';
+          document.getElementById('wp-input-label').value = '';
+          document.getElementById('wp-input-wind').value = state.windFrom || 'WNW';
+          document.getElementById('wp-input-lat').value = Number(targetCoords[0]).toFixed(5);
+          document.getElementById('wp-input-lng').value = Number(targetCoords[1]).toFixed(5);
+          document.getElementById('wp-input-notes').value = '';
+          delBtn.classList.add('hidden');
+          delBtn.classList.remove('flex');
+        }
+
+        document.getElementById('wp-selected-icon-name').textContent = getIconMeta(wpModalState.selectedIcon).name;
+        document.getElementById('wp-input-hex').value = wpModalState.selectedColor;
+        document.getElementById('wp-selected-hex-text').textContent = wpModalState.selectedColor;
+
+        syncModalCoordHeader();
+        renderIconSelector();
+        renderColorSwatches();
+        updateLiveBadgePreview();
+        renderModalPhotos();
+
+        wpModal.classList.remove('hidden');
+        wpModal.classList.add('flex');
+        lucide.createIcons();
+      }
+
+      function closeWaypointModal() {
+        wpModal.classList.add('hidden');
+        wpModal.classList.remove('flex');
+      }
+
+      document.getElementById('btn-close-wp-modal').addEventListener('click', closeWaypointModal);
+      document.getElementById('btn-cancel-wp-modal').addEventListener('click', closeWaypointModal);
+
+      // Save Waypoint from Modal
+      document.getElementById('btn-save-wp-modal').addEventListener('click', () => {
+        const iconMeta = getIconMeta(wpModalState.selectedIcon);
+        const rawLabel = document.getElementById('wp-input-label').value.trim();
+        const label = rawLabel || `${iconMeta.name} — WMU 4D`;
+        const idealWind = document.getElementById('wp-input-wind').value;
+        const lat = parseFloat(document.getElementById('wp-input-lat').value) || RAUCHTOWN_COORDS[0];
+        const lng = parseFloat(document.getElementById('wp-input-lng').value) || RAUCHTOWN_COORDS[1];
+        const notes = document.getElementById('wp-input-notes').value.trim();
+
+        if (wpModalState.editingId) {
+          const idx = waypoints.findIndex((w) => w.id === wpModalState.editingId);
+          if (idx !== -1) {
+            waypoints[idx] = {
+              ...waypoints[idx],
+              type: wpModalState.selectedIcon,
+              icon: wpModalState.selectedIcon,
+              color: wpModalState.selectedColor,
+              label,
+              coords: [Number(lat.toFixed(5)), Number(lng.toFixed(5))],
+              idealWinds: [idealWind],
+              notes,
+              photos: [...wpModalState.photos],
+            };
+          }
+          showToast(`Updated "${label}"`);
+        } else {
+          waypoints.push({
+            id: `wp-${Date.now()}`,
+            type: wpModalState.selectedIcon,
+            icon: wpModalState.selectedIcon,
+            color: wpModalState.selectedColor,
+            label,
+            coords: [Number(lat.toFixed(5)), Number(lng.toFixed(5))],
+            idealWinds: [idealWind],
+            shootingAzimuth: 30,
+            notes,
+            photos: [...wpModalState.photos],
+          });
+          showToast(`Saved "${label}"`);
+        }
+
+        saveWaypoints();
+        renderWaypointsAndScent();
+        closeWaypointModal();
+      });
+
+      // Delete Waypoint from Edit Modal
+      document.getElementById('btn-delete-wp-modal').addEventListener('click', () => {
+        if (!wpModalState.editingId) return;
+        waypoints = waypoints.filter((w) => w.id !== wpModalState.editingId);
+        saveWaypoints();
+        renderWaypointsAndScent();
+        closeWaypointModal();
+        showToast('Waypoint deleted');
+      });
+
+      // =========================================================================
+      // 11. STEALTH ACCESS ROUTE & HAZARD CHECKER
+      // =========================================================================
+      function formatDistanceImperial(meters) {
+        const yards = Math.round(meters * 1.09361);
+        const miles = meters / 1609.344;
+        if (miles >= 0.25) {
+          return `${miles.toFixed(2)} mi (${yards.toLocaleString()} yds)`;
+        }
+        return `${yards.toLocaleString()} yds`;
+      }
+
+      function renderAccessRoute() {
+        layers.accessRoute.clearLayers();
+        const badge = document.getElementById('route-distance-badge');
+        const alertBox = document.getElementById('route-hazard-alert');
+
+        if (!state.routePoints || state.routePoints.length === 0) {
+          badge.textContent = '0 yds';
+          alertBox.classList.add('hidden');
+          return;
+        }
+
+        // Draw route polyline
+        L.polyline(state.routePoints, {
+          color: '#34d399',
+          weight: 3.5,
+          dashArray: '6, 6',
+        }).addTo(layers.accessRoute);
+
+        let totalMeters = 0;
+        let crossesBedding = false;
+
+        state.routePoints.forEach((pt, idx) => {
+          L.circleMarker(pt, {
+            radius: 5,
+            color: '#111714',
+            weight: 2,
+            fillColor: '#34d399',
+            fillOpacity: 1,
+          }).addTo(layers.accessRoute);
+
+          if (idx > 0) {
+            totalMeters += map.distance(state.routePoints[idx - 1], pt);
+          }
+
+          // Check proximity to dense bedding thickets
+          understoryPolygons.forEach((poly) => {
+            if (poly.type === 'dense') {
+              const center = L.polygon(poly.coords).getBounds().getCenter();
+              if (map.distance(pt, center) < 420) {
+                crossesBedding = true;
+              }
+            }
+          });
+        });
+
+        const totalYards = Math.round(totalMeters * 1.09361);
+        const totalMiles = (totalMeters / 1609.34).toFixed(2);
+        badge.textContent = totalYards > 800 ? `${totalMiles} mi (${totalYards} yds)` : `${totalYards} yds`;
+
+        alertBox.classList.remove('hidden');
+        if (crossesBedding) {
+          alertBox.className = 'p-2 rounded-lg text-[11px] font-medium bg-rose-500/20 border border-rose-500/40 text-rose-300';
+          alertBox.textContent = '⚠ Warning: Route passes within 400 yds of Dry Hollow / Gann Run bedding thicket!';
+        } else {
+          alertBox.className = 'p-2 rounded-lg text-[11px] font-medium bg-emerald-500/20 border border-emerald-500/40 text-emeraldSafe';
+          alertBox.textContent = '✓ Stealth Clear: Route avoids known bedding sanctuaries and minimizes scent exposure.';
+        }
+      }
+
+      // =========================================================================
+      // 11B. LIVE GPS LOCATION, FELLOW HUNTERS, MEASURE TOOL & WALK TRACKER
+      // =========================================================================
+      const NEARBY_HUNTERS = [
+        {
+          id: 'hunter-1',
+          name: 'Scout_4D_Ridge',
+          status: 'On Stand • WMU 4D',
+          coords: [41.1068, -77.2295],
+          color: '#38bdf8',
+        },
+        {
+          id: 'hunter-2',
+          name: 'Nippenose_Tracker',
+          status: 'Scouting Hollow',
+          coords: [41.1182, -77.2410],
+          color: '#a78bfa',
+        },
+      ];
+
+      let gpsWatchId = null;
+      let walkTimerInterval = null;
+
+      function renderLiveHuntersLayer() {
+        layers.liveHunters.clearLayers();
+        if (!state.liveHuntersEnabled) return;
+
+        L.circle(state.myGpsCoords, {
+          radius: state.myGpsAccuracyM || 12,
+          color: '#38bdf8',
+          weight: 1,
+          fillColor: '#38bdf8',
+          fillOpacity: 0.14,
+        }).addTo(layers.liveHunters);
+
+        const myGpsIcon = L.divIcon({
+          className: '',
+          html: `<div class="tactical-pin w-7 h-7 bg-sky-400 text-forest-950 border-2 border-white font-mono text-[9px] font-extrabold">YOU</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        });
+
+        L.marker(state.myGpsCoords, { icon: myGpsIcon })
+          .bindPopup(
+            `<b>Your GPS Location</b><br/><span class="text-xs text-gray-300">${
+              state.myGpsIsReal ? 'Live Device GNSS' : 'Simulated Rauchtown Field Position'
+            } (±${state.myGpsAccuracyM}m)</span>`
+          )
+          .addTo(layers.liveHunters);
+
+        NEARBY_HUNTERS.forEach((h) => {
+          const hIcon = L.divIcon({
+            className: '',
+            html: `<div class="tactical-pin w-6 h-6 text-forest-950 border-2 border-forest-950 font-mono text-[9px] font-bold" style="background:${h.color};">H</div>`,
+            iconSize: [24, 24],
+            iconAnchor: [12, 12],
+          });
+
+          L.marker(h.coords, { icon: hIcon })
+            .bindPopup(`<b>${h.name}</b><br/><span class="text-xs text-gray-300">${h.status}</span>`)
+            .addTo(layers.liveHunters);
+        });
+      }
+
+      function setLiveHuntersEnabled(enabled) {
+        state.liveHuntersEnabled = Boolean(enabled);
+        const checkbox = document.getElementById('layer-checkbox-live-hunters');
+        if (checkbox) checkbox.checked = state.liveHuntersEnabled;
+
+        const label = document.getElementById('btn-gps-label');
+        const btn = document.getElementById('btn-toggle-gps-live');
+        if (label) label.textContent = state.liveHuntersEnabled ? 'GPS: ON' : 'GPS: OFF';
+        if (btn) {
+          btn.className = state.liveHuntersEnabled
+            ? 'px-2.5 py-1.5 rounded-xl bg-forest-800 hover:bg-forest-700 border border-sky-400/50 text-sky-300 font-semibold text-xs flex items-center gap-1.5 transition'
+            : 'px-2.5 py-1.5 rounded-xl bg-forest-800 hover:bg-forest-700 border border-forest-600 text-gray-400 font-semibold text-xs flex items-center gap-1.5 transition';
+        }
+
+        if (state.liveHuntersEnabled) {
+          layers.liveHunters.addTo(map);
+          if (navigator.geolocation && gpsWatchId === null) {
+            try {
+              gpsWatchId = navigator.geolocation.watchPosition(
+                (pos) => {
+                  state.myGpsCoords = [
+                    Number(pos.coords.latitude.toFixed(5)),
+                    Number(pos.coords.longitude.toFixed(5)),
+                  ];
+                  state.myGpsAccuracyM = Math.max(5, Math.round(pos.coords.accuracy || 12));
+                  state.myGpsIsReal = true;
+                  if (state.walkRecording) {
+                    recordWalkPoint(state.myGpsCoords[0], state.myGpsCoords[1]);
+                  }
+                  renderLiveHuntersLayer();
+                },
+                () => {},
+                { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 }
+              );
+            } catch (err) {}
+          }
+        } else {
+          map.removeLayer(layers.liveHunters);
+          if (navigator.geolocation && gpsWatchId !== null) {
+            navigator.geolocation.clearWatch(gpsWatchId);
+            gpsWatchId = null;
+          }
+        }
+
+        renderLiveHuntersLayer();
+      }
+
+      function renderMeasureTool() {
+        layers.measureLayer.clearLayers();
+        const pts = state.measurePoints || [];
+        const countEl = document.getElementById('measure-pt-count');
+        const totalBadge = document.getElementById('measure-total-badge');
+        const detailsEl = document.getElementById('measure-details-text');
+
+        if (countEl) countEl.textContent = String(pts.length);
+
+        if (pts.length === 0) {
+          if (totalBadge) totalBadge.textContent = '0 yds';
+          if (detailsEl) detailsEl.textContent = 'Click "Measure Points" then tap locations on map.';
+          return;
+        }
+
+        let totalMeters = 0;
+        const segmentLabels = [];
+
+        pts.forEach((pt, idx) => {
+          L.circleMarker(pt, {
+            radius: 6,
+            color: '#0b0f0d',
+            weight: 2,
+            fillColor: '#38bdf8',
+            fillOpacity: 1,
+          })
+            .bindTooltip(`M${idx + 1}`, { permanent: true, direction: 'top', offset: [0, -6] })
+            .addTo(layers.measureLayer);
+
+          if (idx > 0) {
+            const segMeters = map.distance(pts[idx - 1], pt);
+            totalMeters += segMeters;
+            segmentLabels.push(`#${idx}→#${idx + 1}: ${Math.round(segMeters * 1.09361)}y`);
+          }
+        });
+
+        if (pts.length >= 2) {
+          L.polyline(pts, {
+            color: '#38bdf8',
+            weight: 3,
+            dashArray: '5, 5',
+          }).addTo(layers.measureLayer);
+        }
+
+        if (totalBadge) totalBadge.textContent = formatDistanceImperial(totalMeters);
+
+        if (detailsEl) {
+          if (pts.length < 2) {
+            detailsEl.textContent = '1 point placed — tap at least 1 more point to measure.';
+          } else {
+            const startElev = computeTerrainMetrics(pts[0][0], pts[0][1]).elevationFt;
+            const endElev = computeTerrainMetrics(pts[pts.length - 1][0], pts[pts.length - 1][1]).elevationFt;
+            const elevDiff = endElev - startElev;
+            const sign = elevDiff >= 0 ? '+' : '';
+            detailsEl.textContent = `${segmentLabels.join(' • ')} | Elev Δ: ${sign}${elevDiff} ft`;
+          }
+        }
+      }
+
+      function formatWalkTimer(sec) {
+        const mins = Math.floor(sec / 60);
+        const rem = sec % 60;
+        return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+      }
+
+      function recordWalkPoint(lat, lng) {
+        const { elevationFt } = computeTerrainMetrics(lat, lng);
+        const prev = state.walkPoints[state.walkPoints.length - 1];
+        if (prev && Math.abs(prev.lat - lat) < 0.00001 && Math.abs(prev.lng - lng) < 0.00001) {
+          return;
+        }
+        state.walkPoints.push({
+          lat: Number(lat.toFixed(5)),
+          lng: Number(lng.toFixed(5)),
+          elevFt: elevationFt,
+          ts: Date.now(),
+        });
+        renderWalkTrack();
+      }
+
+      function renderWalkTrack() {
+        layers.walkTrackLayer.clearLayers();
+        const pts = state.walkPoints || [];
+        const statsBadge = document.getElementById('walk-stats-badge');
+        const ptCountEl = document.getElementById('walk-pt-count');
+        const elevDeltaEl = document.getElementById('walk-elev-delta');
+
+        let totalMeters = 0;
+        for (let i = 1; i < pts.length; i++) {
+          totalMeters += map.distance([pts[i - 1].lat, pts[i - 1].lng], [pts[i].lat, pts[i].lng]);
+        }
+
+        const miles = (totalMeters / 1609.344).toFixed(2);
+        if (statsBadge) {
+          statsBadge.textContent = `${miles} mi • ${formatWalkTimer(state.walkElapsedSec)}`;
+        }
+        if (ptCountEl) ptCountEl.textContent = String(pts.length);
+
+        if (elevDeltaEl) {
+          if (pts.length >= 2) {
+            const diff = pts[pts.length - 1].elevFt - pts[0].elevFt;
+            elevDeltaEl.textContent = `${diff >= 0 ? '+' : ''}${diff} ft`;
+          } else {
+            elevDeltaEl.textContent = '0 ft';
+          }
+        }
+
+        if (pts.length >= 2) {
+          L.polyline(
+            pts.map((p) => [p.lat, p.lng]),
+            {
+              color: '#f59e0b',
+              weight: 3.5,
+              opacity: 0.92,
+            }
+          ).addTo(layers.walkTrackLayer);
+        }
+
+        if (pts.length >= 1) {
+          const start = pts[0];
+          L.circleMarker([start.lat, start.lng], {
+            radius: 5,
+            color: '#0b0f0d',
+            weight: 2,
+            fillColor: '#34d399',
+            fillOpacity: 1,
+          })
+            .bindTooltip('Walk Start', { direction: 'top' })
+            .addTo(layers.walkTrackLayer);
+        }
+      }
+
+      function simulateWalkStep() {
+        if (state.walkPoints.length === 0) {
+          recordWalkPoint(state.myGpsCoords[0], state.myGpsCoords[1]);
+        }
+        const last = state.walkPoints[state.walkPoints.length - 1];
+        const stepIdx = state.walkPoints.length;
+        const nextLat = last.lat - 0.00055 * Math.cos(stepIdx * 0.25);
+        const nextLng = last.lng + 0.00065 * Math.sin(stepIdx * 0.35 + 0.6);
+        state.myGpsCoords = [Number(nextLat.toFixed(5)), Number(nextLng.toFixed(5))];
+        state.walkElapsedSec += 45;
+        recordWalkPoint(nextLat, nextLng);
+        renderLiveHuntersLayer();
+      }
+
+      function setWalkRecording(active) {
+        state.walkRecording = Boolean(active);
+        const dot = document.getElementById('walk-rec-dot');
+        const label = document.getElementById('btn-walk-track-label');
+
+        if (state.walkRecording) {
+          if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
+          if (label) label.textContent = 'Stop Walk';
+          if (state.walkPoints.length === 0) {
+            recordWalkPoint(state.myGpsCoords[0], state.myGpsCoords[1]);
+          }
+          if (!walkTimerInterval) {
+            walkTimerInterval = setInterval(() => {
+              if (!state.walkRecording) return;
+              state.walkElapsedSec += 1;
+              renderWalkTrack();
+            }, 1000);
+          }
+          showToast('Walk tracking started — tap map or "+ Step" to log path');
+        } else {
+          if (dot) dot.className = 'w-2 h-2 rounded-full bg-gray-500';
+          if (label) label.textContent = 'Start Walk';
+          if (walkTimerInterval) {
+            clearInterval(walkTimerInterval);
+            walkTimerInterval = null;
+          }
+        }
+      }
+
+      // =========================================================================
+      // 12. INTERACTIVE UI CONTROLS & MAP EVENTS
+      // =========================================================================
+      function showToast(msg) {
+        const toast = document.getElementById('toast-box');
+        toast.textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(window._toastTimer);
+        window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+      }
+
+      function updateHeaderTelemetry() {
+        document.getElementById('header-wind-label').textContent = `${state.windFrom} ${state.windSpeed} mph`;
+        document.getElementById('header-temp-label').textContent =
+          state.thermal === 'rising' ? '36°F • AM Rising Thermal' : '39°F • PM Falling Thermal';
+      }
+
+      // Basemap switcher
+      document.querySelectorAll('.basemap-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const selected = btn.dataset.basemap;
+          Object.values(basemaps).forEach((layer) => map.removeLayer(layer));
+          basemaps[selected].addTo(map);
+
+          if (selected === 'hillshade') {
+            topoReferenceOverlay.addTo(map);
+          } else {
+            map.removeLayer(topoReferenceOverlay);
+          }
+
+          document.querySelectorAll('.basemap-btn').forEach((b) => {
+            b.className = 'basemap-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-gray-300 hover:text-white transition';
+          });
+          btn.className = 'basemap-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amberGis text-forest-950 transition';
+        });
+      });
+
+      // Wind direction buttons
+      document.querySelectorAll('.wind-dir-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.windFrom = btn.dataset.dir;
+          document.querySelectorAll('.wind-dir-btn').forEach((b) => {
+            b.className = 'wind-dir-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-forest-900 border border-forest-600 text-gray-300';
+          });
+          btn.className = 'wind-dir-btn py-1.5 rounded-lg text-xs font-mono font-semibold bg-amberGis text-forest-950 border border-amberGis';
+          updateHeaderTelemetry();
+          renderWaypointsAndScent();
+        });
+      });
+
+      // Wind speed slider
+      document.getElementById('wind-speed-slider').addEventListener('input', (e) => {
+        state.windSpeed = Number(e.target.value);
+        document.getElementById('wind-speed-val').textContent = `${state.windSpeed} mph`;
+        updateHeaderTelemetry();
+        renderWaypointsAndScent();
+      });
+
+      // Thermal toggle buttons
+      document.querySelectorAll('.thermal-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.thermal = btn.dataset.thermal;
+          document.querySelectorAll('.thermal-btn').forEach((b) => {
+            b.className = 'thermal-btn py-2 px-2.5 rounded-xl text-xs font-medium bg-forest-900 border border-forest-600 text-gray-300 flex items-center justify-center gap-1.5';
+          });
+          btn.className = 'thermal-btn py-2 px-2.5 rounded-xl text-xs font-semibold bg-amberGis/20 border border-amberGis text-amberGis flex items-center justify-center gap-1.5';
+          updateHeaderTelemetry();
+          renderWaypointsAndScent();
+        });
+      });
+
+      // GIS Layer checkboxes
+      document.querySelectorAll('.layer-checkbox').forEach((checkbox) => {
+        checkbox.addEventListener('change', (e) => {
+          const layerKey = e.target.dataset.layer;
+          if (layerKey === 'liveHunters') {
+            setLiveHuntersEnabled(e.target.checked);
+            return;
+          }
+          if (e.target.checked) {
+            layers[layerKey].addTo(map);
+          } else {
+            map.removeLayer(layers[layerKey]);
+          }
+          if (layerKey === 'steepness') {
+            refreshSteepnessLayer();
+          }
+        });
+      });
+
+      // Header GPS & Other Hunters toggle button
+      document.getElementById('btn-toggle-gps-live').addEventListener('click', () => {
+        setLiveHuntersEnabled(!state.liveHuntersEnabled);
+      });
+
+      // Measure Tool controls
+      document.getElementById('btn-start-measure').addEventListener('click', () => {
+        setInteractionMode('measure', 'Tap 2 or more points on the map to measure distance');
+        if (window.innerWidth < 768) drawer.classList.add('hidden');
+      });
+
+      document.getElementById('btn-undo-measure').addEventListener('click', () => {
+        state.measurePoints.pop();
+        renderMeasureTool();
+        showToast('Removed last measure point');
+      });
+
+      document.getElementById('btn-clear-measure').addEventListener('click', () => {
+        state.measurePoints = [];
+        renderMeasureTool();
+        showToast('Measurement cleared');
+      });
+
+      // Walk Tracker controls
+      document.getElementById('btn-toggle-walk-track').addEventListener('click', () => {
+        setWalkRecording(!state.walkRecording);
+      });
+
+      document.getElementById('btn-sim-walk-step').addEventListener('click', () => {
+        simulateWalkStep();
+      });
+
+      document.getElementById('btn-clear-walk-track').addEventListener('click', () => {
+        setWalkRecording(false);
+        state.walkPoints = [];
+        state.walkElapsedSec = 0;
+        renderWalkTrack();
+        showToast('Walk track cleared');
+      });
+
+      // HUD Tabs
+      document.querySelectorAll('.hud-tab').forEach((tabBtn) => {
+        tabBtn.addEventListener('click', () => {
+          const target = tabBtn.dataset.tab;
+          document.querySelectorAll('.hud-tab').forEach((b) => {
+            b.className = 'hud-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-200 transition flex items-center justify-center gap-1';
+          });
+          tabBtn.className = 'hud-tab flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold bg-forest-700 text-amberGis transition flex items-center justify-center gap-1';
+
+          document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.add('hidden'));
+          document.getElementById(`tab-${target}`).classList.remove('hidden');
+        });
+      });
+
+      // Drawer Toggle & Navigation Buttons
+      const drawer = document.getElementById('scouting-drawer');
+      document.getElementById('btn-toggle-drawer').addEventListener('click', () => {
+        drawer.classList.toggle('hidden');
+        setTimeout(() => map.invalidateSize(), 200);
+      });
+      document.getElementById('btn-close-drawer').addEventListener('click', () => {
+        drawer.classList.add('hidden');
+        setTimeout(() => map.invalidateSize(), 200);
+      });
+
+      document.getElementById('btn-center-rauchtown').addEventListener('click', () => {
+        map.flyTo(RAUCHTOWN_COORDS, 13, { duration: 0.9 });
+      });
+
+      document.getElementById('btn-fit-radius').addEventListener('click', () => {
+        map.flyTo(RAUCHTOWN_COORDS, 10, { duration: 0.9 });
+      });
+
+      // Mode activation: Drop Pin & Draw Stealth Route
+      const modeBanner = document.getElementById('mode-banner');
+      const modeBannerText = document.getElementById('mode-banner-text');
+
+      function setInteractionMode(mode, bannerMsg) {
+        state.interactionMode = mode;
+        if (mode) {
+          modeBanner.classList.remove('hidden');
+          modeBanner.classList.add('flex');
+          modeBannerText.textContent = bannerMsg;
+          document.getElementById('map').style.cursor = 'crosshair';
+        } else {
+          modeBanner.classList.add('hidden');
+          modeBanner.classList.remove('flex');
+          document.getElementById('map').style.cursor = '';
+        }
+      }
+
+      document.getElementById('btn-start-pin').addEventListener('click', () => {
+        setInteractionMode('addPin', 'Tap anywhere on the map to drop & customize your waypoint');
+        if (window.innerWidth < 768) drawer.classList.add('hidden');
+      });
+
+      document.getElementById('btn-open-new-wp-modal').addEventListener('click', () => {
+        const c = map.getCenter();
+        openWaypointModal({ coords: [c.lat, c.lng] });
+      });
+
+      document.getElementById('btn-header-add-waypoint').addEventListener('click', () => {
+        const c = map.getCenter();
+        openWaypointModal({ coords: [c.lat, c.lng] });
+      });
+
+      document.getElementById('btn-start-route').addEventListener('click', () => {
+        setInteractionMode('drawRoute', 'Tap points along your entry/exit path to measure & check wind');
+        if (window.innerWidth < 768) drawer.classList.add('hidden');
+      });
+
+      document.getElementById('btn-clear-route').addEventListener('click', () => {
+        state.routePoints = [];
+        renderAccessRoute();
+        showToast('Access route cleared');
+      });
+
+      document.getElementById('btn-cancel-mode').addEventListener('click', () => {
+        setInteractionMode(null, '');
+      });
+
+      // Map Click Handler for Dropping Pins, Drawing Stealth Routes & Measuring Points
+      map.on('click', (e) => {
+        if (state.interactionMode === 'addPin') {
+          setInteractionMode(null, '');
+          openWaypointModal({ coords: [e.latlng.lat, e.latlng.lng] });
+        } else if (state.interactionMode === 'drawRoute') {
+          state.routePoints.push([e.latlng.lat, e.latlng.lng]);
+          renderAccessRoute();
+        } else if (state.interactionMode === 'measure') {
+          state.measurePoints.push([e.latlng.lat, e.latlng.lng]);
+          renderMeasureTool();
+        } else if (state.walkRecording) {
+          state.myGpsCoords = [Number(e.latlng.lat.toFixed(5)), Number(e.latlng.lng.toFixed(5))];
+          recordWalkPoint(e.latlng.lat, e.latlng.lng);
+          renderLiveHuntersLayer();
+        }
+      });
+
+      // Live Cursor Coordinate & Simulated Elevation Readout
+      map.on('mousemove', (e) => {
+        document.getElementById('cursor-coords').textContent = `${e.latlng.lat.toFixed(4)}°N, ${Math.abs(e.latlng.lng).toFixed(4)}°W`;
+        const { elevationFt, slopeDeg } = computeTerrainMetrics(e.latlng.lat, e.latlng.lng);
+        document.getElementById('cursor-elev').textContent = `~${elevationFt.toLocaleString()} ft • ${slopeDeg}°`;
+      });
+
+      // Initial render pass
+      renderTrailCams();
+      renderWaypointsAndScent();
+      renderLiveHuntersLayer();
+      renderMeasureTool();
+      renderWalkTrack();
+      updateHeaderTelemetry();
+      refreshSteepnessLayer(true);
+    });
+  </script>
+</body>
+</html>
